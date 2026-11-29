@@ -513,7 +513,6 @@ export default function RegistroInsumos({ finca, esJefe, soloLectura, lunes, set
 
 
       <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '18px', flexWrap: 'wrap' }}>
-        <span style={{ fontSize: '12px', color: GRIS }}>Ver:</span>
         <div style={{ marginLeft: 'auto', display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
           <FiltroInsumos cosa="piscina" conteo={false} opciones={opcPisc} valor={filtrosPisc} onCambio={setFiltrosPisc} />
           <FiltroInsumos opciones={insumos} valor={filtros} onCambio={setFiltros} nPisc={visibles.length} />
