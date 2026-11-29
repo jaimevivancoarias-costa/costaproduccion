@@ -18,6 +18,8 @@ import {
 //   4    ningun total se guarda, todos se calculan aqui
 //   5.1  la semana no cierra si fn_validar_semana falla
 
+const AVISO_ANTERIOR = { padding: '10px 14px', borderRadius: '9px', marginBottom: '10px', fontSize: '13px',
+  background: '#FBF5E9', color: '#854F0B', border: '0.5px solid #ecd9b3' }
 const NAVY = '#022847'
 const AZUL = '#0D6CB0'
 const BORDE = '#dce6ef'
@@ -962,10 +964,10 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
   const visibles = (hayFiltro ? visiblesBase.filter(piscTieneAlguno) : visiblesBase)
     .filter(p => !filtrosPisc.length || filtrosPisc.includes(p.piscinaId))
 
-  const COLS_BASE = '230px 150px'
-  const COLS_DIAS = 'repeat(7, minmax(132px, 1fr)) 104px'
+  const COLS_BASE = '190px 140px'
+  const COLS_DIAS = 'repeat(7, minmax(116px, 1fr)) 96px'
   const COLS = `${COLS_BASE} ${COLS_DIAS}`
-  const ANCHO = '1240px'
+  const ANCHO = '1238px'
   // Resumen del estado de la piscina para la etiqueta colapsada.
   const estadoResumen = p => {
     if (!p.cicloId || p.cosechadaEstaSemana) return { txt: 'Vacía', bg: '#e7f4ef', color: '#0F6E56' }
@@ -1044,20 +1046,15 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
       )}
 
       <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap' }}>
-        <span style={{ fontSize: '12px', color: GRIS }}>Ver:</span>
-        <span style={{ ...chip, background: '#E6F1FB', borderColor: '#9cc4e8', color: AZUL, fontWeight: 500 }}>
-          Alimentación
-        </span>
-        <button onClick={() => setVerSacos(v => !v)} style={{
-          ...chip, cursor: 'pointer', fontFamily: 'inherit',
-          background: verSacos ? '#E6F1FB' : 'white',
-          borderColor: verSacos ? '#9cc4e8' : BORDE,
-          color: verSacos ? AZUL : GRIS,
-          fontWeight: verSacos ? 500 : 400,
-        }}>Sacos</button>
         <div style={{ marginLeft: 'auto', display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
           <FiltroBalanceados cosa="piscina" conteo={false} opciones={opcPisc} valor={filtrosPisc} onCambio={setFiltrosPisc} />
           <FiltroBalanceados opciones={productos} valor={filtros} onCambio={setFiltros} nPisc={visibles.length} />
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12px',
+                          color: verSacos ? AZUL : GRIS, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+            <input type="checkbox" checked={verSacos} onChange={e => setVerSacos(e.target.checked)}
+                   style={{ accentColor: AZUL, margin: 0 }} />
+            Mostrar sacos
+          </label>
         </div>
       </div>
 
@@ -1086,12 +1083,8 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
       )}
 
       {modo === 'registrar' && !soloLectura && !semanaCerrada && !semanaDeHoy && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap',
-                      background: 'white', border: '0.5px solid ' + BORDE, borderRadius: '12px',
-                      padding: '11px 14px', marginBottom: '10px' }}>
-          <span style={{ fontSize: '13px', color: '#854F0B' }}>
-            Estás editando una semana anterior. Los cambios quedan en la bitácora.
-          </span>
+        <div style={AVISO_ANTERIOR}>
+          Estás editando una semana anterior. Los cambios quedan en la bitácora y se cierra desde el panel de abajo.
         </div>
       )}
 

@@ -33,6 +33,13 @@ const UNIDAD = {
   libras: 'lb', kg: 'kg', unidad: 'u',
 }
 
+// "Saco", "Sacos", "POMA" → "sacos", "pomas" (minúscula y plural, parejo).
+const envasePlural = u => {
+  const t = String(u || '').trim().toLowerCase()
+  if (!t || t.endsWith('s')) return t
+  return /[aeiou]$/.test(t) ? t + 's' : t + 'es'
+}
+
 const ordenar = (a, b) => {
   const na = parseInt(String(a.codigo).replace(/\D/g, '')) || 0
   const nb = parseInt(String(b.codigo).replace(/\D/g, '')) || 0
@@ -47,6 +54,7 @@ export default function RegistroInsumos({ finca, esJefe, soloLectura, lunes, set
   const [cargando, setCargando] = useState(true)
   const [aviso, setAviso] = useState(null)
   const [abierta, setAbierta] = useState(null)  // celda con el agregador abierto
+  const [detalleP, setDetalleP] = useState(null)  // piscina con el detalle de la semana abierto
   const [abiertaP, setAbiertaP] = useState(null)  // piscina con el detalle (Fases) abierto
   const [semanaCerrada, setSemanaCerrada] = useState(false)
   const [validaciones, setValidaciones] = useState(null)
@@ -353,10 +361,19 @@ export default function RegistroInsumos({ finca, esJefe, soloLectura, lunes, set
     const ins = insumos.find(x => x.id === id)
     if (!ins) return ''
     if (!ins.unidad || ins.unidad === 'unidad') {
-      if (ins.unidad_compra && ins.unidad_compra !== 'unidad') return UNIDAD[ins.unidad_compra] || ins.unidad_compra
+      if (ins.unidad_compra && ins.unidad_compra !== 'unidad') return UNIDAD[ins.unidad_compra] || envasePlural(ins.unidad_compra)
       return 'unidades'
     }
-    return UNIDAD[ins.unidad] || ins.unidad
+    return UNIDAD[ins.unidad] || envasePlural(ins.unidad)
+  }
+  // Total de la semana por piscina, por insumo (para la columna Semana).
+  const semanaPisc = p => {
+    const m = {}
+    fechas.forEach(f => cel(p, f).forEach(l => {
+      if (hayFiltro && !filtros.includes(l.insumoId)) return
+      m[l.insumoId] = (m[l.insumoId] || 0) + numDec(l.cantidad)
+    }))
+    return Object.entries(m).map(([id, q]) => ({ id, q, u: unidadInsumo(id) }))
   }
   // "Equivale a": la misma cantidad pero COMO LLEGA a bodega (cant / factor,
   // en la unidad de compra del saldo — saco, tambor…). Solo cuando la unidad de
@@ -367,7 +384,7 @@ export default function RegistroInsumos({ finca, esJefe, soloLectura, lunes, set
     const uCompra = uCompraIns[id]
     if (!ins || esUnidadGenerica(ins.unidad) || !uCompra || uCompra === ins.unidad) return null
     const fac = factorIns[id] || 1
-    return { cant: cant / fac, u: UNIDAD[uCompra] || uCompra }
+    return { cant: cant / fac, u: UNIDAD[uCompra] || envasePlural(uCompra) }
   }
   const cel = (p, f) => lineas[`${p.piscinaId}|${f}`] || []
   // Filtro: piscinas que aplicaron alguno de los insumos elegidos en la semana.
@@ -447,7 +464,7 @@ export default function RegistroInsumos({ finca, esJefe, soloLectura, lunes, set
     if (linea) setSaldoIns(s => ({ ...s, [linea.insumoId]: (s[linea.insumoId] || 0) + numDec(linea.cantidad) / (factorIns[linea.insumoId] || 1) }))
   }
 
-  const COLS = `180px repeat(7, minmax(190px, 1fr))`
+  const COLS = `180px repeat(7, minmax(150px, 1fr)) 130px`
 
   return (
     <div style={{ fontFamily: 'Inter, system-ui, sans-serif', color: NAVY, padding: '1.4rem 1.4rem 4rem', background: '#eef2f6', minHeight: '100%' }}>
@@ -456,7 +473,7 @@ export default function RegistroInsumos({ finca, esJefe, soloLectura, lunes, set
                     gap: '18px', flexWrap: 'wrap', marginBottom: '1rem' }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <h1 style={{ fontSize: '22px', fontWeight: 500, margin: '0 0 5px' }}>Insumos de la semana</h1>
+            <h1 style={{ fontSize: '22px', fontWeight: 500, margin: '0 0 5px' }}>Registro diario</h1>
             {semanaCerrada
               ? <span style={{ background: '#eef2f5', color: GRIS, fontSize: '11px', fontWeight: 500,
                                padding: '3px 10px', borderRadius: '20px' }}>Semana cerrada</span>
@@ -505,8 +522,8 @@ export default function RegistroInsumos({ finca, esJefe, soloLectura, lunes, set
       {/* Semana anterior abierta: se puede editar y cerrar (el panel de cierre está abajo). */}
       {!cargando && !semanaCerrada && !semanaDeHoy && !soloLectura && (
         <div style={{ padding: '10px 14px', borderRadius: '9px', marginBottom: '10px', fontSize: '13px',
-                      background: '#F4F7FA', color: GRIS }}>
-          Estás en una semana anterior. Puedes editar los insumos y cerrarla desde el panel de abajo.
+                      background: '#FBF5E9', color: '#854F0B', border: '0.5px solid #ecd9b3' }}>
+          Estás editando una semana anterior. Los cambios quedan en la bitácora y se cierra desde el panel de abajo.
         </div>
       )}
 
@@ -525,7 +542,7 @@ export default function RegistroInsumos({ finca, esJefe, soloLectura, lunes, set
         </div>
       ) : (
         <div style={{ overflowX: 'auto', border: '0.5px solid ' + BORDE, borderRadius: '12px', background: 'white', boxShadow: '0 1px 4px rgba(2,40,71,.07)' }}>
-          <div style={{ minWidth: '1500px' }}>
+          <div style={{ minWidth: '1360px' }}>
             {/* Encabezado */}
             <div style={{ display: 'grid', gridTemplateColumns: COLS, borderBottom: '0.5px solid ' + BORDE,
                           background: '#f6f9fb', position: 'sticky', top: 0 }}>
@@ -536,6 +553,7 @@ export default function RegistroInsumos({ finca, esJefe, soloLectura, lunes, set
                   <div style={{ fontSize: '11px', color: GRIS, fontWeight: 400 }}>{cortita(f)}</div>
                 </Th>
               ))}
+              <Th>Semana</Th>
             </div>
 
             {visibles.map(p => {
@@ -625,7 +643,41 @@ export default function RegistroInsumos({ finca, esJefe, soloLectura, lunes, set
                     </div>
                   )
                 })}
+                {(() => {
+                  const sem = semanaPisc(p)
+                  if (!sem.length) return <div style={{ padding: '10px 8px', fontSize: '11px', color: '#c3d0db', textAlign: 'center', borderLeft: '0.5px solid ' + BORDE }}>—</div>
+                  const unaU = sem.every(x => x.u === sem[0].u)
+                  const abierto = detalleP === p.piscinaId
+                  return (
+                    <div style={{ padding: '10px 8px', textAlign: 'center', borderLeft: '0.5px solid ' + BORDE, background: '#fafcfd', lineHeight: 1.35 }}>
+                      <div style={{ fontSize: '11px', color: GRIS }}>{sem.length} {sem.length === 1 ? 'insumo' : 'insumos'}</div>
+                      {unaU && <div style={{ fontSize: '14px', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
+                        {limpio(sem.reduce((a, x) => a + x.q, 0))} <span style={{ fontSize: '10px', color: '#9fb0bf', fontWeight: 400 }}>{sem[0].u}</span></div>}
+                      <button onClick={() => setDetalleP(abierto ? null : p.piscinaId)} style={{
+                        border: 'none', background: 'none', cursor: 'pointer', fontFamily: 'inherit',
+                        fontSize: '11px', color: AZUL, padding: '2px 0' }}>
+                        {abierto ? 'Ocultar detalle ▾' : 'Ver detalle ▸'}</button>
+                    </div>
+                  )
+                })()}
               </div>
+              {detalleP === p.piscinaId && semanaPisc(p).length > 0 && (
+                <div style={{ borderBottom: '0.5px solid #f1f6f9', background: '#f7fafc' }}>
+                  <div style={{ position: 'sticky', left: 0, width: 'fit-content', padding: '10px 16px 12px' }}>
+                    <div style={{ fontSize: '9px', textTransform: 'uppercase', letterSpacing: '.03em', color: '#9fb0bf', fontWeight: 600, marginBottom: '6px' }}>
+                      {p.nombre} · insumos de la semana</div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 22px' }}>
+                      {semanaPisc(p).sort((a, b) => nombreInsumo(a.id).localeCompare(nombreInsumo(b.id))).map(x => (
+                        <div key={x.id} style={{ fontSize: '13px' }}>
+                          <span style={{ color: GRIS }}>{nombreInsumo(x.id)}</span>{' '}
+                          <b style={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{limpio(x.q)}</b>{' '}
+                          <span style={{ fontSize: '11px', color: '#9fb0bf' }}>{x.u}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
               {abiertoP && hayFases && (
                 <div style={{ borderBottom: '0.5px solid #f1f6f9', background: '#f7fafc' }}>
                   <div style={{ position: 'sticky', left: 0, width: 'fit-content', padding: '12px 16px' }}>
@@ -961,7 +1013,7 @@ function Agregar({ insumos, usados, onGuardar, onCerrar }) {
   const uLbl = i => {
     if (!i) return ''
     if (!i.unidad || i.unidad === 'unidad') {
-      if (i.unidad_compra && i.unidad_compra !== 'unidad') return UNIDAD[i.unidad_compra] || i.unidad_compra
+      if (i.unidad_compra && i.unidad_compra !== 'unidad') return UNIDAD[i.unidad_compra] || envasePlural(i.unidad_compra)
       return 'unidades'
     }
     return UNIDAD[i.unidad] || i.unidad
