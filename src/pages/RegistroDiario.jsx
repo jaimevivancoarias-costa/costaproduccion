@@ -440,8 +440,20 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
         cantidad: d.cantidad != null ? String(d.cantidad) : '',
       }))
       const montoEditado = (dst || []).reduce((t, d) => t + (Number(d.cantidad) || 0), 0)
+      // La transferencia puede ser de un ciclo ANTERIOR al que hoy ocupa la
+      // piscina (Oceanazul P1: se transfirió el 17/11 y el 22/11 llegó otro
+      // lote). El diálogo y el re-registro deben usar ESE ciclo (su larva y su
+      // id), no el de la fila; si no, la población sale mezclada y se
+      // transferiría desde el ciclo equivocado.
+      let filaEv = fila
+      if (cid && cid !== fila.cicloId) {
+        const { data: c } = await supabase.schema('produccion').from('ciclo')
+          .select('id, cantidad_larva, fecha_siembra, fecha_ocupacion').eq('id', cid).maybeSingle()
+        if (c) filaEv = { ...fila, cicloId: c.id, larva: c.cantidad_larva,
+                          fechaSiembra: c.fecha_siembra, fechaOcupacion: c.fecha_ocupacion || c.fecha_siembra }
+      }
       setDialogo({
-        tipo: 'transferencia', fila, editandoEvento: { ...ev, ciclo_id: cid },
+        tipo: 'transferencia', fila: filaEv, editandoEvento: { ...ev, ciclo_id: cid },
         inicial: {
           fecha: ev.fecha, gramaje: e?.gramaje != null ? String(e.gramaje) : '',
           libras: e?.libras != null ? String(e.libras) : '', obs: e?.observacion || '',

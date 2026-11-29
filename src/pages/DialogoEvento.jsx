@@ -296,7 +296,7 @@ export default function DialogoEvento({ tipo, ciclo, piscina, inicial, laborator
   }, [tipo, esPrecria, ciclo])
 
   // Totales (ambos campos se mantienen en sync en setPct/setCant).
-  const sumaPct = destinos.reduce((t, d) => t + (num(d.porcentaje) || 0), 0)
+  const sumaPct = destinos.reduce((t, d) => t + (numDec(d.porcentaje) || 0), 0)
   const totalCant = destinos.reduce((t, d) => t + (num(d.cantidad) || 0), 0)
   const remanente = Math.max(0, poblacion - totalCant)
   const remanentePct = Math.max(0, Math.round((100 - sumaPct) * 10) / 10)
@@ -306,8 +306,12 @@ export default function DialogoEvento({ tipo, ciclo, piscina, inicial, laborator
   const transfOk = esPrecria
     ? cantOk
     : (destinos.length > 0 && !seExcede &&
-       destinos.every(d => (repartirPor === 'pct' ? num(d.porcentaje) : num(d.cantidad)) > 0))
+       destinos.every(d => (repartirPor === 'pct' ? numDec(d.porcentaje) : num(d.cantidad)) > 0))
   const sobrevivencia = esPrecria && larvasSembradas > 0 ? (totalCant / larvasSembradas) * 100 : null
+  // Precría: se escribe el NÚMERO de animales. Si sale una sobrevivencia
+  // absurda (<5%), casi seguro escribieron el % (Oceanazul 22/11: 65 y 35
+  // animales de 5.200.000). Se bloquea hasta corregir.
+  const sobrevMuyBaja = sobrevivencia != null && totalCant > 0 && sobrevivencia < 5
 
   function toggleDestino(pid) {
     setDestinos(ds => {
@@ -321,7 +325,7 @@ export default function DialogoEvento({ tipo, ciclo, piscina, inicial, laborator
   function setPct(pid, valor) {
     setDestinos(ds => ds.map(d => d.piscinaId === pid
       ? { ...d, porcentaje: valor,
-          cantidad: poblacion > 0 ? String(Math.round(poblacion * (num(valor) || 0) / 100)) : d.cantidad }
+          cantidad: poblacion > 0 ? String(Math.round(poblacion * (numDec(valor) || 0) / 100)) : d.cantidad }
       : d))
   }
   function setCant(pid, valor) {
@@ -336,7 +340,7 @@ export default function DialogoEvento({ tipo, ciclo, piscina, inicial, laborator
   const gramajeOk = numDec(gramaje) > 0
   const listo = fecha && (
     tipo === 'transferencia'
-      ? (transfOk && gramajeOk)
+      ? (transfOk && gramajeOk && !sobrevMuyBaja)
       : tipo === 'siembra' && esPrecria ? gramajeOk
       : true
   )
@@ -369,7 +373,7 @@ export default function DialogoEvento({ tipo, ciclo, piscina, inicial, laborator
     const dest = esPrecria
       ? destinos.map(d => ({ piscinaId: d.piscinaId, cantidad: num(d.cantidad),
                              porcentaje: totalCant > 0 ? (num(d.cantidad) / totalCant) * 100 : 0 }))
-      : destinos.map(d => ({ piscinaId: d.piscinaId, porcentaje: num(d.porcentaje) || 0,
+      : destinos.map(d => ({ piscinaId: d.piscinaId, porcentaje: numDec(d.porcentaje) || 0,
                              cantidad: num(d.cantidad) || null }))
     const cerrarOrigen = esPrecria || remanentePct <= 0.01
     await onGuardar({
@@ -522,9 +526,11 @@ export default function DialogoEvento({ tipo, ciclo, piscina, inicial, laborator
                 })}
                 {larvasSembradas > 0 && totalCant > 0 && (
                   <div style={{ fontSize: '13px', marginTop: '8px', padding: '8px 11px', borderRadius: '9px',
-                                background: '#E1F5EE', color: '#0F6E56' }}>
+                                background: sobrevMuyBaja ? '#FDECEA' : '#E1F5EE', color: sobrevMuyBaja ? '#A32D2D' : '#0F6E56' }}>
                     Pasaron {Math.round(totalCant).toLocaleString('es-EC')} de {larvasSembradas.toLocaleString('es-EC')} sembrados ·
                     <b> sobrevivencia {Math.round(sobrevivencia * 10) / 10}%</b>
+                    {sobrevMuyBaja && <div style={{ marginTop: '4px' }}>
+                      Es muy poco. Aquí va el <b>número de animales</b> que pasa a cada piscina, no el porcentaje.</div>}
                   </div>
                 )}
                 {larvasSembradas <= 0 && (
@@ -581,7 +587,7 @@ export default function DialogoEvento({ tipo, ciclo, piscina, inicial, laborator
                             onChange={e => setCant(d.piscinaId, e.target.value)}
                             style={{ ...entrada, width: '120px', textAlign: 'right' }} />
                           <span style={{ fontSize: '12px', color: '#aab8c6', width: '48px', textAlign: 'right' }}>
-                            {d.porcentaje ? num(d.porcentaje) + '%' : ''}</span>
+                            {d.porcentaje ? numDec(d.porcentaje) + '%' : ''}</span>
                         </>
                       )}
                     </div>
@@ -631,7 +637,7 @@ export default function DialogoEvento({ tipo, ciclo, piscina, inicial, laborator
                   const nombre = destinosPosibles.find(p => p.id === d.piscinaId)?.nombre || ''
                   return (
                     <div key={d.piscinaId} style={{ fontSize: '12.5px', color: '#20604f', lineHeight: 1.7 }}>
-                      Se transfiere el <b style={{ color: '#0F6E56' }}>{num(d.porcentaje)}%</b> de {objetivo?.nombre} a <b style={{ color: '#0F6E56' }}>{nombre}</b>
+                      Se transfiere el <b style={{ color: '#0F6E56' }}>{numDec(d.porcentaje)}%</b> de {objetivo?.nombre} a <b style={{ color: '#0F6E56' }}>{nombre}</b>
                       {d.cantidad ? ` · ${miles(num(d.cantidad))}` : ''}
                     </div>
                   )
