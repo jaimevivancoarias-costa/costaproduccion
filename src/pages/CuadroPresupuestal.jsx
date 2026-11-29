@@ -337,7 +337,11 @@ export default function CuadroPresupuestal({ finca, fincas, esJefe }) {
         <span style={{ marginLeft: 'auto', display: 'flex', gap: '12px', alignItems: 'center', fontSize: '10.5px', color: GRIS }}>
           <span><span style={{ display: 'inline-block', width: '8px', height: '8px', borderRadius: '2px', background: '#e8f1fb', border: '1px solid #9fc3e8', verticalAlign: '1px' }} /> App (precargado: compras, inventarios del cierre y consumo del mes)</span>
           <span><span style={{ display: 'inline-block', width: '8px', height: '8px', borderRadius: '2px', background: 'white', border: '1px solid ' + BORDE, verticalAlign: '1px' }} /> Manual</span>
+          <span><span style={{ display: 'inline-block', width: '8px', height: '8px', borderRadius: '2px', background: '#FBF3E4', border: '1px solid #ecd9b4', verticalAlign: '1px' }} /> <span style={{ textDecoration: 'line-through' }}>Solo se ve</span></span>
         </span>
+      </div>
+      <div style={{ fontSize: '11.5px', color: GRIS, margin: '-4px 0 10px', lineHeight: 1.5 }}>
+        <b style={{ fontWeight: 500, color: '#854F0B' }}>¿Cuándo usar “Solo se ve”?</b> Cuando en el Excel la fila aparece pero <b style={{ fontWeight: 500 }}>no entra en la suma</b> del grupo, por ejemplo: dividendos a socios, pedido de trabajadores / comisariato o amortización de seguros. La fila queda a la vista, tachada, y no cambia los totales. Todo lo demás va en <b style={{ fontWeight: 500 }}>Suma</b>.
       </div>
 
       {cargando ? (
@@ -403,7 +407,7 @@ export default function CuadroPresupuestal({ finca, fincas, esJefe }) {
       )}
 
       <div style={{ marginTop: '14px', marginBottom: '10px', background: 'white', border: '0.5px solid ' + BORDE, borderRadius: '12px', padding: '11px 15px', display: 'flex', alignItems: 'center', gap: '22px', flexWrap: 'wrap' }}>
-        <span style={{ fontSize: '11px', color: '#9fb0bf', textTransform: 'uppercase', letterSpacing: '.03em', minWidth: '150px', maxWidth: '260px' }}>Deducción administrativa<br /><span style={{ textTransform: 'none', letterSpacing: 0, lineHeight: 1.45, display: 'inline-block', marginTop: '2px' }}>Gastos que la finca sí pagó pero que no son costo de las piscinas (sueldos de oficina, gerente, gastos del grupo). Cuentan en el TOTAL y se restan solo del REAL.</span></span>
+        <span style={{ fontSize: '11px', color: '#9fb0bf', textTransform: 'uppercase', letterSpacing: '.03em', minWidth: '150px', maxWidth: '400px' }}>Otros costos no incluidos en el REAL<br /><span style={{ textTransform: 'none', letterSpacing: 0, lineHeight: 1.45, display: 'inline-block', marginTop: '2px' }}>En el Excel está abajo del total, en <b style={{ fontWeight: 500, color: GRIS }}>“Total costos no incluidos en costo/ha/día”</b>: después de larva, balanceado, mejoras y activos vienen montos como sueldos administrativos y beneficios sociales (Limonver, Nutrifeed) o gastos Marexport. Copia esos montos aquí; se restan solo del REAL. Si tu Excel no tiene, déjalo en 0.</span></span>
         {[['Sueldos administrativos', dedSueldos, setDedSueldos], ['Beneficios sociales', dedBenef, setDedBenef]].map(([lbl, v, set]) => (
           <label key={lbl} style={{ fontSize: '12px', color: GRIS, display: 'inline-flex', alignItems: 'center', gap: '7px' }}>{lbl}
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}><span style={{ color: GRIS }}>$</span>
@@ -418,10 +422,8 @@ export default function CuadroPresupuestal({ finca, fincas, esJefe }) {
       <details style={{ marginBottom: '12px', background: '#f8fafc', border: '0.5px solid ' + BORDE, borderRadius: '12px', padding: '10px 15px', fontSize: '12.5px', color: '#51606c', lineHeight: 1.6 }}>
         <summary style={{ cursor: 'pointer', fontWeight: 500, color: NAVY }}>¿Qué es el ha·día TOTAL y el REAL?</summary>
         <div style={{ marginTop: '8px' }}>
-          <div><b style={{ fontWeight: 500, color: '#185FA5' }}>ha·día TOTAL</b> = todo lo que gastó la finca en el mes (sin balanceado ni larva) ÷ hectáreas ÷ días. Es el gasto completo.</div>
-          <div style={{ marginTop: '4px' }}><b style={{ fontWeight: 500, color: VERDE }}>ha·día REAL</b> = solo lo que cuesta producir en las piscinas. Al TOTAL se le quitan las <b style={{ fontWeight: 500 }}>mejoras</b>, los <b style={{ fontWeight: 500 }}>activos fijos</b> y la <b style={{ fontWeight: 500 }}>deducción administrativa</b>. Es el que se usa para el costo de cada piscina en Rentabilidad y Reportes.</div>
-          <div style={{ marginTop: '4px' }}>Ejemplo: si la finca pagó $6.000 de gastos de oficina, se escriben en su rubro (cuentan en el TOTAL) y también en la deducción administrativa, para que no carguen el costo de las piscinas.</div>
-          <div style={{ marginTop: '4px' }}>En cada fila puedes elegir <b style={{ fontWeight: 500 }}>Suma</b> (lo normal) o <b style={{ fontWeight: 500 }}>Solo se ve</b>: la fila se muestra tachada y no suma a nada, como las filas informativas del Excel (dividendos, pedidos de trabajadores…). Vale para todos los meses de la finca.</div>
+          <div>• <b style={{ fontWeight: 500, color: '#185FA5' }}>ha·día TOTAL</b> = todo lo que gastó la finca en el mes (sin balanceado ni larva) ÷ hectáreas ÷ días. Es el gasto completo.</div>
+          <div style={{ marginTop: '4px' }}>• <b style={{ fontWeight: 500, color: VERDE }}>ha·día REAL</b> = solo lo que cuesta producir en las piscinas: al TOTAL se le quitan mejoras, activos fijos y los otros costos no incluidos. Es el que se usa para el costo de cada piscina.</div>
         </div>
       </details>
 
@@ -459,7 +461,7 @@ export default function CuadroPresupuestal({ finca, fincas, esJefe }) {
               {fila('Costo ha·día TOTAL', '', '$' + num2(haDiaTotal))}
               {fila('(−) Mejoras', dinero(mej), div ? '−$' + num2(mej / div) : '—', { col: '#854F0B' })}
               {fila('(−) Activos fijos', dinero(act), div ? '−$' + num2(act / div) : '—', { col: '#854F0B' })}
-              {fila('(−) Deducción administrativa', dinero(dedV), div ? '−$' + num2(dedV / div) : '—', { col: '#854F0B' })}
+              {fila('(−) Otros costos no incluidos', dinero(dedV), div ? '−$' + num2(dedV / div) : '—', { col: '#854F0B' })}
               {fila('· Sueldos administrativos', dinero(sue), pd(sue), { sub: true })}
               {fila('· Beneficios sociales', dinero(ben), pd(ben), { sub: true })}
               {fila('Total para resultados', dinero(paraResult), '', { fuerte: true })}
@@ -482,7 +484,7 @@ export default function CuadroPresupuestal({ finca, fincas, esJefe }) {
         <div style={{ background: '#e7f6ef', borderRadius: '10px', padding: '12px 14px' }}>
           <div style={{ fontSize: '11px', color: VERDE }}>ha·día REAL</div>
           <div style={{ fontSize: '21px', fontWeight: 500, color: VERDE }}>${num2(haDiaReal)}</div>
-          <div style={{ fontSize: '9.5px', color: '#9fb0bf' }}>sin mejoras, activos ni deducción adm. · → Rentabilidad</div>
+          <div style={{ fontSize: '9.5px', color: '#9fb0bf' }}>sin mejoras, activos ni otros no incluidos · → Rentabilidad</div>
         </div>
       </div>
 
