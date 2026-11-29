@@ -266,7 +266,8 @@ export default function DialogoEvento({ tipo, ciclo, piscina, inicial, laborator
   const [dropAbierto, setDropAbierto] = useState(false)   // lista de piscinas destino
   const [repartirPor, setRepartirPor] = useState(conMortalidad ? 'animales' : 'pct')   // 'pct' | 'animales' (piscina→piscina)
   const [restoMurio, setRestoMurio] = useState(conMortalidad)       // sobrante: murió y la piscina queda vacía
-  const [yaTransferido, setYaTransferido] = useState(0)   // animales ya transferidos antes (este ciclo)
+  const [yaTransferido, setYaTransferido] = useState(0)
+  const [yaCargado, setYaCargado] = useState(false)       // ya se leyó lo transferido antes   // animales ya transferidos antes (este ciclo)
 
   // Las libras nunca bloquean el registro. El bodeguero no las sabe el
   // dia de la cosecha, llegan despues de la empacadora. Exigirlas hace
@@ -296,6 +297,7 @@ export default function DialogoEvento({ tipo, ciclo, piscina, inicial, laborator
         .eq('evento.ciclo_id', cid).eq('evento.tipo', 'transferencia')
       if (!vivo) return
       setYaTransferido((data || []).reduce((t, x) => t + (Number(x.cantidad) || 0), 0))
+      setYaCargado(true)
     })()
     return () => { vivo = false }
   }, [tipo, esPrecria, ciclo])
@@ -305,11 +307,11 @@ export default function DialogoEvento({ tipo, ciclo, piscina, inicial, laborator
   // aparezca el sobrante con "Murieron" marcado.
   const recalculado = useRef(false)
   useEffect(() => {
-    if (!conMortalidad || recalculado.current || !(poblacion > 0)) return
+    if (!conMortalidad || recalculado.current || !yaCargado || !(poblacion > 0)) return
     recalculado.current = true
     setDestinos(ds => ds.map(d => num(d.cantidad) > 0
       ? { ...d, porcentaje: String(Math.round(num(d.cantidad) / poblacion * 1000) / 10) } : d))
-  }, [conMortalidad, poblacion])
+  }, [conMortalidad, poblacion, yaCargado])
 
   // Totales (ambos campos se mantienen en sync en setPct/setCant).
   const sumaPct = destinos.reduce((t, d) => t + (numDec(d.porcentaje) || 0), 0)
