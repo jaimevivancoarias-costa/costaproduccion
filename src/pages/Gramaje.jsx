@@ -5,6 +5,28 @@ import {
   esDiaDeMuestreo, diasCultivo, situacionDia, num, numDec, semanaISO,
 } from '../lib/fechas'
 import CampoNumero from '../components/CampoNumero'
+import { TABLA_CRECIMIENTO } from '../lib/estimacionTabla'
+
+const esDomingo = f => new Date(f + 'T12:00:00').getDay() === 0
+// Gramaje teórico SUGERIDO por la curva (TABLA_CRECIMIENTO): desde el peso con
+// que entró a la piscina, se avanza los días que lleva en ella. Solo ayuda:
+// el valor que vale es el que escriben el domingo.
+function teoricoCurva(base, dias) {
+  const T = TABLA_CRECIMIENTO
+  if (!(base > 0) || !(dias >= 0)) return null
+  const interp = (x, xs, ys) => {
+    if (x <= xs[0]) return ys[0]
+    for (let i = 1; i < xs.length; i++) if (x <= xs[i]) {
+      const t = (x - xs[i - 1]) / (xs[i] - xs[i - 1]); return ys[i - 1] + t * (ys[i] - ys[i - 1])
+    }
+    return null
+  }
+  const gs = T.map(r => r.g), ds = T.map(r => r.diaEq)
+  const d0 = interp(base, gs, ds)
+  if (d0 == null) return null
+  const g = interp(d0 + dias, ds, gs)
+  return g == null ? null : Math.round(g * 10) / 10
+}
 
 // Gramaje · peso promedio del camaron
 //
@@ -45,6 +67,7 @@ export default function Gramaje({ finca, esJefe, soloLectura, lunes, setLunes })
   const [userId, setUserId] = useState(null)
   const [cerrando, setCerrando] = useState('')  // fecha que se está cerrando/reabriendo
   const [guardadoOk, setGuardadoOk] = useState(false)
+  const [teoricos, setTeoricos] = useState({})  // `${piscinaId}|${domingo}` -> peso teórico (escrito)
   const [serie, setSerie] = useState({})        // cicloId -> muestreos [{fecha,peso}] asc (historial)
   const [meta, setMeta] = useState(null)        // {verde, rojo} de la finca (null = usa defecto)
   const [metaOpen, setMetaOpen] = useState(false)
@@ -91,6 +114,18 @@ export default function Gramaje({ finca, esJefe, soloLectura, lunes, setLunes })
           gramajePrecria: c.gramaje_precria,
         }))
         .sort(ordenar)
+        // Una piscina, una fila: si en la semana hubo dos ciclos (se transfirió
+        // y llegó otro lote), se muestra el que entró último.
+        .filter((c, i, arr) => !arr.some(o => o.piscinaId === c.piscinaId && o.fechaOcupacion > c.fechaOcupacion))
+      // Peso con que llegó a la piscina por transferencia (base del crec. diario
+      // y del teórico sugerido) cuando el ciclo no tiene gramaje de precría.
+      if (lista.length) {
+        const { data: tr } = await supabase.schema('produccion').from('evento_destino')
+          .select('ciclo_destino_id, evento:evento_id(gramaje)')
+          .in('ciclo_destino_id', lista.map(f => f.cicloId))
+        const gt = {}; (tr || []).forEach(t => { if (t.evento?.gramaje != null) gt[t.ciclo_destino_id] = Number(t.evento.gramaje) })
+        lista.forEach(f => { f.gramajeEntrada = f.gramajePrecria != null ? Number(f.gramajePrecria) : (gt[f.cicloId] ?? null) })
+      }
       // Sin ciclos sembrados: mostramos igual el formato con las piscinas
       // de engorde de la finca, para que el equipo se familiarice. Se puede
       // escribir para practicar, pero todavia no se guarda (no hay ciclo).
@@ -126,6 +161,12 @@ export default function Gramaje({ finca, esJefe, soloLectura, lunes, setLunes })
         ;(serieMap[m.ciclo_id] ||= []).push({ fecha: m.fecha, peso: Number(m.peso_gramos) })
       })
       setValores(v); setPrevios(prev); setSerie(serieMap)
+
+      const { data: tes } = await supabase.schema('produccion').from('gramaje_teorico')
+        .select('piscina_id, fecha, peso_teorico')
+        .in('piscina_id', lista.map(f => f.piscinaId)).gte('fecha', lunes).lte('fecha', domingo)
+      const tv = {}; (tes || []).forEach(t => { tv[`${t.piscina_id}|${t.fecha}`] = String(t.peso_teorico) })
+      setTeoricos(tv)
 
       // Meta de crecimiento de la finca (si el jefe la configuro).
       const { data: mrow } = await supabase.schema('produccion').from('meta_crecimiento')
@@ -259,6 +300,26 @@ export default function Gramaje({ finca, esJefe, soloLectura, lunes, setLunes })
           .upsert(nuevos, { onConflict: 'piscina_id,fecha' })
         if (error) throw error
       }
+      // Teórico: solo domingos.
+      const tNuevos = [], tBorrar = []
+      for (const f of filas) {
+        for (const fe of muestreos.filter(esDomingo)) {
+          if (!editable(fe) || !f.cicloId) continue
+          if (f.fechaCierre && fe > f.fechaCierre) continue
+          if (fe < (f.fechaOcupacion || f.fechaSiembra)) continue
+          const t = numDec(teoricos[`${f.piscinaId}|${fe}`])
+          if (t === null) tBorrar.push({ piscina: f.piscinaId, fecha: fe })
+          else tNuevos.push({ ciclo_id: f.cicloId, piscina_id: f.piscinaId, fecha: fe, peso_teorico: t })
+        }
+      }
+      for (const b of tBorrar) {
+        await supabase.schema('produccion').from('gramaje_teorico').delete().eq('piscina_id', b.piscina).eq('fecha', b.fecha)
+      }
+      if (tNuevos.length) {
+        const { error } = await supabase.schema('produccion').from('gramaje_teorico')
+          .upsert(tNuevos, { onConflict: 'piscina_id,fecha' })
+        if (error) throw error
+      }
       setAviso(null)
       setGuardadoOk(true); setTimeout(() => setGuardadoOk(false), 2500)
       await cargar()
@@ -331,7 +392,8 @@ export default function Gramaje({ finca, esJefe, soloLectura, lunes, setLunes })
     const ultSem = incs.length ? incs[incs.length - 1] : null   // crecimiento de la última semana
     // Crec. diario = (peso último − gramaje de precría/transferencia) / días de engorde.
     const pesoUlt = n ? sem[n - 1].peso : null
-    const base = f.gramajePrecria != null ? Number(f.gramajePrecria) : (n ? sem[0].peso : null)
+    const todos = serie[f.cicloId] || []
+    const base = f.gramajeEntrada != null ? f.gramajeEntrada : (todos.length ? todos[0].peso : (n ? sem[0].peso : null))
     const diario = (pesoUlt != null && base != null && dEng > 0) ? (pesoUlt - base) / dEng : null
     crecPorPisc[f.piscinaId] = { dias: dEng, isp, isp2, ultSem, diario, joven: dEng < JOVEN_DIAS }
   })
@@ -340,6 +402,13 @@ export default function Gramaje({ finca, esJefe, soloLectura, lunes, setLunes })
   const nMeta = evalC.filter(c => c.isp2 >= mVerde).length
   const nLento = evalC.filter(c => c.isp2 >= mRojo && c.isp2 < mVerde).length
   const nMuy = evalC.filter(c => c.isp2 < mRojo).length
+  const domSem = muestreos.find(esDomingo)
+  const difTeo = f => {
+    if (!domSem) return null
+    const r = numDec(valores[`${f.piscinaId}|${domSem}`]), t = numDec(teoricos[`${f.piscinaId}|${domSem}`])
+    return r != null && t != null ? r - t : null
+  }
+  const nBajoTeo = filas.filter(f => { const d = difTeo(f); return d != null && d < 0 }).length
   const filasVista = orden === 'piscina' ? filas : (() => {
     const k = f => { const c = crecPorPisc[f.piscinaId]; return (c && c.isp2 != null && !c.joven) ? c.isp2 : null }
     const con = filas.filter(f => k(f) != null), sin = filas.filter(f => k(f) == null)
@@ -347,7 +416,10 @@ export default function Gramaje({ finca, esJefe, soloLectura, lunes, setLunes })
     return [...con, ...sin]
   })()
 
-  const COLS = `minmax(170px,1.3fr) ${muestreos.map(() => 'minmax(78px,1fr) 46px minmax(88px,1fr) minmax(96px,1.1fr)').join(' ')} 72px 84px 118px 100px`
+  const ncol = f => (esDomingo(f) ? 4 : 3)
+  const COLS = `minmax(150px,1.2fr) ${muestreos.map(f => esDomingo(f)
+    ? 'minmax(84px,1fr) minmax(64px,.8fr) minmax(84px,1fr) minmax(64px,.8fr)'
+    : 'minmax(70px,.9fr) minmax(84px,1fr) minmax(64px,.8fr)').join(' ')} 72px 76px 84px 96px`
 
   return (
     <div style={{ fontFamily: 'Inter, system-ui, sans-serif', color: NAVY, padding: '1.4rem 1.4rem 4rem' }}>
@@ -378,6 +450,7 @@ export default function Gramaje({ finca, esJefe, soloLectura, lunes, setLunes })
           <ChipG k="En meta" v={nMeta} color={VERDE} />
           <ChipG k="Van lento" v={nLento} color={AMBAR} />
           <ChipG k="Muy lento" v={nMuy} color={ROJO} />
+          <ChipG k="Bajo el teórico" v={nBajoTeo} />
           <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: GRIS }}>
             Orden:
             <select value={orden} onChange={e => setOrden(e.target.value)}
@@ -435,7 +508,7 @@ export default function Gramaje({ finca, esJefe, soloLectura, lunes, setLunes })
               <div style={{ display: 'grid', gridTemplateColumns: COLS }}>
                 <div />
                 {muestreos.map((f, i) => (
-                  <div key={f} style={{ gridColumn: 'span 4', textAlign: 'center', padding: '9px 0 5px',
+                  <div key={f} style={{ gridColumn: 'span ' + ncol(f), textAlign: 'center', padding: '9px 0 5px',
                         fontSize: '12px', fontWeight: 600, color: NAVY,
                         background: i === muestreos.length - 1 ? '#eef6fc' : '#f7fafd',
                         borderLeft: '2px solid #cfe0ef' }}>
@@ -450,9 +523,13 @@ export default function Gramaje({ finca, esJefe, soloLectura, lunes, setLunes })
               <div style={{ display: 'grid', gridTemplateColumns: COLS, background: '#fafcfd',
                             borderBottom: '0.5px solid ' + BORDE }}>
                 <Th pegado>Piscina</Th>
-                {muestreos.flatMap(f => ([
+                {muestreos.flatMap(f => (esDomingo(f) ? [
+                  <Th key={f + 'c'} bordeIzq>Peso g</Th>,
+                  <Th key={f + 'd'}>Crecim.</Th>,
+                  <Th key={f + 't'}>Teórico</Th>,
+                  <Th key={f + 'x'}>Dif.</Th>,
+                ] : [
                   <Th key={f + 'a'} bordeIzq>Peso ant.</Th>,
-                  <Th key={f + 'b'}>Días</Th>,
                   <Th key={f + 'c'}>Peso g</Th>,
                   <Th key={f + 'd'}>Crecim.</Th>,
                 ]))}
@@ -480,12 +557,18 @@ export default function Gramaje({ finca, esJefe, soloLectura, lunes, setLunes })
                     const puede = (practica ? situacionDia(f, hoy) !== 'futuro' : editable(f)) && !fuera
                     const futuro = situacionDia(f, hoy) === 'futuro'
                     const joven = fila.fechaSiembra ? diasCultivo(fila.fechaOcupacion || fila.fechaSiembra, corteDias) < JOVEN_DIAS : true
+                    const kT = `${fila.piscinaId}|${f}`
+                    const sug = esDomingo(f) && fila.fechaOcupacion
+                      ? teoricoCurva(fila.gramajeEntrada, Math.round((new Date(f + 'T12:00:00') - new Date(fila.fechaOcupacion + 'T12:00:00')) / 86400000))
+                      : null
                     return (
                       <Celdas
                         key={f} fecha={f} hoy={hoy} joven={joven} ant={ant} diasBloque={diasBloque}
                         fuera={fuera} futuro={futuro} puede={puede} calc={c} divide={gi > 0}
-                        valor={valores[`${fila.piscinaId}|${f}`] || ''}
-                        onChange={v => setValores(x => ({ ...x, [`${fila.piscinaId}|${f}`]: v }))}
+                        domingo={esDomingo(f)} teorico={teoricos[kT] || ''} sugerido={sug}
+                        onTeorico={v => setTeoricos(x => ({ ...x, [kT]: v }))}
+                        valor={valores[kT] || ''}
+                        onChange={v => setValores(x => ({ ...x, [kT]: v }))}
                       />
                     )
                   })}
@@ -540,8 +623,9 @@ export default function Gramaje({ finca, esJefe, soloLectura, lunes, setLunes })
                         gap: '16px', flexWrap: 'wrap', padding: '14px 16px',
                         borderTop: '0.5px solid ' + BORDE, background: '#fafcfd' }}>
             <div style={{ fontSize: '13px', color: GRIS }}>
-              Solo se escribe el peso. Crec. diario = (peso − gramaje de precría)
-              ÷ días de engorde. ISP prom. = promedio de todos los incrementos
+              Se escribe el peso (miércoles y domingo) y el teórico (domingo; en gris lo que sugiere la curva).
+              Dif. = peso − teórico. Crec. diario = (peso − gramaje con que entró a la piscina)
+              ÷ días en la piscina. ISP prom. = promedio de todos los incrementos
               semanales. ISP 2 sem = promedio de los 2 últimos. El semáforo usa el ISP 2 sem.
             </div>
             {practica ? (
@@ -770,30 +854,53 @@ function MetaBar({ meta, mVerde, mRojo, esJefe, open, setOpen, form, setForm, on
   )
 }
 
-// Un bloque de día (Miércoles o Domingo): Peso ant. · Días · Peso · Crecimiento.
-function Celdas({ fecha, hoy, fuera, puede, calc, valor, onChange, joven, ant, diasBloque, divide }) {
+// Un bloque de día. Miércoles: Peso ant. · Peso · Crecim.
+// Domingo: Peso · Crecim. · Teórico (escrito) · Dif. (real − teórico).
+function Celdas({ fecha, hoy, fuera, puede, calc, valor, onChange, ant, divide, domingo, teorico, sugerido, onTeorico }) {
   const f = fecha === hoy ? HOYB : undefined
-  if (fuera) return <><Td fondo={f} bordeIzq={divide} /><Td fondo={f} /><Td fondo={f}><Guion /></Td><Td fondo={f} /></>
+  if (fuera) return domingo
+    ? <><Td fondo={f} bordeIzq={divide}><Guion /></Td><Td fondo={f} /><Td fondo={f} /><Td fondo={f} /></>
+    : <><Td fondo={f} bordeIzq={divide} /><Td fondo={f}><Guion /></Td><Td fondo={f} /></>
   const baja = calc.inc !== undefined && calc.inc < 0
   const incColor = baja ? ROJO : GRIS, incPeso = baja ? 500 : 400
-  return (
+  const input = (v, set, ph) => (
+    <CampoNumero maxDec={2} value={v} placeholder={ph}
+      onChange={x => set(x)}
+      style={{ width: '100%', padding: '6px', fontSize: '15px', textAlign: 'center',
+               fontFamily: 'inherit', border: '0.5px solid ' + BORDE, borderRadius: '7px',
+               fontVariantNumeric: 'tabular-nums' }} />
+  )
+  const peso = (
+    <Td fondo={f} bordeIzq={domingo ? divide : false}>
+      {puede ? input(valor, onChange, '-') : <span style={{ fontSize: '15px' }}>{valor || <Guion />}</span>}
+    </Td>
+  )
+  const crec = (
+    <Td fondo={f}>
+      {calc.inc === undefined ? '' : (
+        <span style={{ color: incColor, fontWeight: incPeso }}>{(calc.inc > 0 ? '+' : '') + calc.inc.toFixed(2)}</span>
+      )}
+    </Td>
+  )
+  if (!domingo) return (
     <>
       <Td fondo={f} bordeIzq={divide}><span style={{ color: GRIS }}>{ant ? ant.peso + ' g' : <Guion />}</span></Td>
-      <Td fondo={f}><span style={{ color: GRIS }}>{diasBloque ?? ''}</span></Td>
+      {peso}{crec}
+    </>
+  )
+  const r = numDec(valor), t = numDec(teorico)
+  const dif = r != null && t != null ? r - t : null
+  const sugTxt = sugerido != null ? String(sugerido).replace('.', ',') : '-'
+  return (
+    <>
+      {peso}{crec}
       <Td fondo={f}>
-        {puede ? (
-          <CampoNumero maxDec={2} value={valor} placeholder="-"
-            onChange={v => onChange(v)}
-            style={{ width: '100%', padding: '6px', fontSize: '15px', textAlign: 'center',
-                     fontFamily: 'inherit', border: '0.5px solid ' + BORDE, borderRadius: '7px',
-                     fontVariantNumeric: 'tabular-nums' }} />
-        ) : (
-          <span style={{ fontSize: '15px' }}>{valor || <Guion />}</span>
-        )}
+        {puede ? input(teorico, onTeorico, sugTxt)
+          : <span style={{ color: teorico ? NAVY : GRIS }}>{teorico || <Guion />}</span>}
       </Td>
       <Td fondo={f}>
-        {calc.inc === undefined ? '' : (
-          <span style={{ color: incColor, fontWeight: incPeso }}>{(calc.inc > 0 ? '+' : '') + calc.inc.toFixed(2)}</span>
+        {dif == null ? '' : (
+          <span style={{ fontWeight: 600, color: dif < 0 ? ROJO : VERDE }}>{(dif > 0 ? '+' : '') + dif.toFixed(2)}</span>
         )}
       </Td>
     </>
