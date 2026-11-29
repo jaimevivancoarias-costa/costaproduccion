@@ -1116,7 +1116,8 @@ function ReporteCosechas({ cosechas, cargando, esJefe, todasFincas }) {
                   <Metrica k="Libras" v={Number(c.libras) ? miles(c.libras) : 'Pendiente'}
                            alerta={!Number(c.libras)} />
                   {esJefe && <Metrica k="Balanceado" v={dinero(c.costo_balanceado)} />}
-                  {esJefe && <Metrica k="Insumos" v={dinero(c.costo_insumos)} />}
+                  {esJefe && <Metrica k={'Costos indirectos' + (c.indirectos_estimado ? ' (est.)' : '')} v={dinero(c.costo_indirectos)} alerta={c.indirectos_estimado} />}
+                  {esJefe && <Metrica k="Larva" v="—" />}
                   {esJefe && <Metrica k="Costo Total" v={dinero(c.costo_total)} fuerte />}
                   {esJefe && <Metrica k="Costo Por Libra"
                              v={c.costo_por_libra ? dinero(c.costo_por_libra) : '—'}
@@ -1125,6 +1126,7 @@ function ReporteCosechas({ cosechas, cargando, esJefe, todasFincas }) {
               </div>
               {ab && (
                 <div style={{ marginTop: '18px', paddingTop: '18px', borderTop: '0.5px solid #eef2f6' }}>
+                  {esJefe && <DesgloseMeses cicloId={c.ciclo_id} insumos={c.costo_insumos} />}
                   {!d ? <div style={{ fontSize: '13px', color: GRIS }}>Cargando detalle...</div>
                       : <DetalleCiclo d={d} esJefe={esJefe} />}
                 </div>
@@ -1235,13 +1237,15 @@ function ReporteEnProceso({ proceso, cargando, esJefe, todasFincas }) {
                 </div>
                 <div style={metricas}>
                   {esJefe && <Metrica k="Balanceado" v={dinero(c.costo_balanceado)} />}
-                  {esJefe && <Metrica k="Insumos" v={dinero(c.costo_insumos)} />}
+                  {esJefe && <Metrica k={'Costos indirectos' + (c.indirectos_estimado ? ' (est.)' : '')} v={dinero(c.costo_indirectos)} alerta={c.indirectos_estimado} />}
+                  {esJefe && <Metrica k="Larva" v="—" />}
                   {esJefe && <Metrica k="Costo Total" v={dinero(c.costo_total)} fuerte />}
                   {esJefe && <Metrica k="Costo Por Ha" v={dinero(c.costo_por_ha)} destacado />}
                 </div>
               </div>
               {ab && (
                 <div style={{ marginTop: '18px', paddingTop: '18px', borderTop: '0.5px solid #eef2f6' }}>
+                  {esJefe && <DesgloseMeses cicloId={c.ciclo_id} insumos={c.costo_insumos} />}
                   {!d ? <div style={{ fontSize: '13px', color: GRIS }}>Cargando detalle...</div>
                       : <DetalleCiclo d={d} esJefe={esJefe} />}
                 </div>
@@ -2108,6 +2112,61 @@ const cabezaTarjeta = { display: 'flex', justifyContent: 'space-between', alignI
                         gap: '14px', flexWrap: 'wrap' }
 const metricas = { display: 'flex', gap: '32px', flexWrap: 'wrap', marginTop: '18px' }
 
+// Costo del ciclo mes a mes, como la hoja "Piscinas en proceso" de contabilidad:
+// balanceado + costos indirectos (ha·día REAL del Cuadro presupuestal × ha × días).
+// Lo heredado de la precría/origen va en el Costo Total, no en estas filas.
+function DesgloseMeses({ cicloId, insumos }) {
+  const [filas, setFilas] = useState(null)
+  useEffect(() => {
+    let vivo = true
+    supabase.schema('produccion').rpc('fn_costo_ciclo_meses', { p_ciclo: cicloId })
+      .then(({ data }) => { if (vivo) setFilas(data || []) })
+    return () => { vivo = false }
+  }, [cicloId])
+  if (!filas) return <div style={{ fontSize: '13px', color: '#7d8fa0', marginBottom: '14px' }}>Cargando costo por mes...</div>
+  if (!filas.length) return null
+  const MES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']
+  const th = { padding: '6px 8px', fontWeight: 500, color: '#7d8fa0', textAlign: 'right', fontSize: '11px' }
+  const td = { padding: '6px 8px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }
+  const tot = filas.reduce((a, f) => ({ d: a.d + f.dias, b: a.b + Number(f.balanceado), i: a.i + Number(f.indirectos) }), { d: 0, b: 0, i: 0 })
+  return (
+    <div style={{ marginBottom: '18px' }}>
+      <div style={{ fontSize: '12px', fontWeight: 500, color: '#022847', marginBottom: '6px' }}>Costo por mes</div>
+      <div style={{ overflowX: 'auto' }}>
+      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px', minWidth: '560px' }}>
+        <thead><tr style={{ borderBottom: '0.5px solid #dce6ef' }}>
+          <th style={{ ...th, textAlign: 'left' }}>Mes</th><th style={th}>Del – al</th><th style={th}>Días</th>
+          <th style={th}>Balanceado</th><th style={th}>ha·día REAL</th><th style={th}>Costos indirectos</th><th style={th}>Total</th>
+        </tr></thead>
+        <tbody>
+          {filas.map(f => (
+            <tr key={f.mes} style={{ borderBottom: '0.5px solid #f1f6f9' }}>
+              <td style={{ ...td, textAlign: 'left' }}>{MES[Number(f.mes.slice(5, 7)) - 1]} {f.mes.slice(0, 4)}</td>
+              <td style={{ ...td, color: '#7d8fa0' }}>{f.desde.slice(8, 10)}/{f.desde.slice(5, 7)} – {f.hasta.slice(8, 10)}/{f.hasta.slice(5, 7)}</td>
+              <td style={td}>{f.dias}</td>
+              <td style={td}>{dinero(f.balanceado)}</td>
+              <td style={{ ...td, color: f.estimado ? '#BA7517' : '#022847' }} title={f.estimado ? 'Mes sin guardar en el Cuadro presupuestal: se usa el último ha·día disponible' : ''}>
+                {dinero(f.hadia)}{f.estimado ? ' est.' : ''}</td>
+              <td style={td}>{dinero(f.indirectos)}</td>
+              <td style={{ ...td, fontWeight: 500 }}>{dinero(Number(f.balanceado) + Number(f.indirectos))}</td>
+            </tr>
+          ))}
+          <tr style={{ fontWeight: 500 }}>
+            <td style={{ ...td, textAlign: 'left' }}>Total</td><td style={td}></td><td style={td}>{tot.d}</td>
+            <td style={td}>{dinero(tot.b)}</td><td style={td}></td><td style={td}>{dinero(tot.i)}</td><td style={td}>{dinero(tot.b + tot.i)}</td>
+          </tr>
+        </tbody>
+      </table>
+      </div>
+      <div style={{ fontSize: '11px', color: '#7d8fa0', marginTop: '6px', lineHeight: 1.5 }}>
+        Costos indirectos = ha·día REAL del Cuadro presupuestal × hectáreas × días (desde la preparación). Incluyen los insumos,
+        por eso los insumos aplicados ({dinero(insumos)}) no se suman aparte. "est." = mes sin guardar en el Cuadro: se usa el último ha·día.
+        El Costo Total suma además lo heredado de la precría. Larva: pendiente del precio por millar.
+      </div>
+    </div>
+  )
+}
+
 function Metrica({ k, v, fuerte, destacado, alerta }) {
   return (
     <div>
@@ -2122,10 +2181,10 @@ function Metrica({ k, v, fuerte, destacado, alerta }) {
 
 function exportarProcesoCSV(proceso) {
   const cab = ['Piscina', 'Finca', 'Viene de', 'Siembra', 'Hectáreas', 'Días',
-               'Costo balanceado', 'Costo insumos', 'Costo total', 'Costo por ha']
+               'Costo balanceado', 'Costos indirectos', 'Insumos aplicados (ya en indirectos)', 'Costo total', 'Costo por ha']
   const filas = proceso.map(c => [
     c.piscina, c.finca, c.origen || '', c.fecha_siembra, c.hectareas, c.dias,
-    Number(c.costo_balanceado).toFixed(2), Number(c.costo_insumos).toFixed(2),
+    Number(c.costo_balanceado).toFixed(2), Number(c.costo_indirectos || 0).toFixed(2), Number(c.costo_insumos).toFixed(2),
     Number(c.costo_total).toFixed(2), Number(c.costo_por_ha).toFixed(2),
   ])
   const csv = [cab, ...filas].map(r => r.map(x => `"${String(x).replace(/"/g, '""')}"`).join(',')).join('\n')
@@ -2304,10 +2363,10 @@ function cap(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : s }
 
 function exportarCosechasCSV(cosechas) {
   const cab = ['Piscina', 'Finca', 'Cosecha', 'Preparación desde', 'Días', 'Libras',
-               'Costo balanceado', 'Costo insumos', 'Costo total', 'Costo por libra']
+               'Costo balanceado', 'Costos indirectos', 'Insumos aplicados (ya en indirectos)', 'Costo total', 'Costo por libra']
   const filas = cosechas.map(c => [
     c.piscina, c.finca, c.fecha_cosecha, c.prep_desde, c.dias, c.libras || '',
-    Number(c.costo_balanceado).toFixed(2), Number(c.costo_insumos).toFixed(2),
+    Number(c.costo_balanceado).toFixed(2), Number(c.costo_indirectos || 0).toFixed(2), Number(c.costo_insumos).toFixed(2),
     Number(c.costo_total).toFixed(2), c.costo_por_libra ? Number(c.costo_por_libra).toFixed(4) : '',
   ])
   const csv = [cab, ...filas].map(r => r.map(x => `"${String(x).replace(/"/g, '""')}"`).join(',')).join('\n')
