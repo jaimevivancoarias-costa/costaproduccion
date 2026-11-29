@@ -23,6 +23,13 @@ const diasDelMes = (y, m) => new Date(y, m, 0).getDate()  // m = 1..12
 const num2 = n => (Number(n) || 0).toLocaleString('es-EC', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 // color con opacidad a partir de un hex (#RGB o #RRGGBB) — para tintar celdas por intensidad
 const hexA = (hex, a) => { const n = String(hex).replace('#', ''); const b = parseInt(n.length === 3 ? n.split('').map(c => c + c).join('') : n, 16); return `rgba(${(b >> 16) & 255},${(b >> 8) & 255},${b & 255},${a.toFixed(3)})` }
+// Filas marcadas "Solo se ve" por finca → Set de 'finca_id:rubro_id' (no suman).
+async function soloVerDe(fincaIds) {
+  if (!fincaIds?.length) return new Set()
+  const { data } = await supabase.schema('produccion').from('cuadro_rubro_finca')
+    .select('finca_id, rubro_id').in('finca_id', fincaIds).eq('solo_ver', true)
+  return new Set((data || []).map(c => c.finca_id + ':' + c.rubro_id))
+}
 // Parser tolerante: "319.210,80" | "319210.8" | "1,234" -> número.
 function parseNum(s) {
   if (s == null || s === '') return 0
@@ -64,13 +71,16 @@ export default function CuadroPresupuestal({ finca, fincas, esJefe }) {
   useEffect(() => { supabase.auth.getUser().then(({ data }) => setUserId(data?.user?.id || null)) }, [])
 
   const cargarRubros = useCallback(async () => {
-    const [{ data: rb }, { data: ins }] = await Promise.all([
+    const [{ data: rb }, { data: ins }, { data: cfg }] = await Promise.all([
       supabase.schema('produccion').from('cuadro_rubro')
         .select('id, grupo, nombre, orden, origen, incluye_real, finca_id').eq('activo', true)
         .or(`finca_id.is.null,finca_id.eq.${finca.id}`).order('grupo').order('orden'),
       supabase.schema('produccion').from('insumo').select('id, categoria_presupuesto').eq('activo', true),
+      supabase.schema('produccion').from('cuadro_rubro_finca').select('rubro_id, solo_ver').eq('finca_id', finca.id),
     ])
-    setRubros(rb || [])
+    // "Solo se ve": la fila se muestra (como en el Excel) pero no suma a nada.
+    const sv = new Set((cfg || []).filter(c => c.solo_ver).map(c => c.rubro_id))
+    setRubros((rb || []).map(r => ({ ...r, soloVer: sv.has(r.id) })))
     const cm = {}; (ins || []).forEach(i => { cm[i.id] = i.categoria_presupuesto }); setCatIns(cm)
   }, [finca.id])
   useEffect(() => { cargarRubros() }, [cargarRubros])
@@ -208,7 +218,7 @@ export default function CuadroPresupuestal({ finca, fincas, esJefe }) {
   }, [rubros, finca.id])
   const totalesGrupo = useMemo(() => {
     const t = {}; for (const [g] of GRUPOS) t[g] = 0
-    for (const r of rubrosVis) t[r.grupo] = (t[r.grupo] || 0) + val(r.id)
+    for (const r of rubrosVis) if (!r.soloVer) t[r.grupo] = (t[r.grupo] || 0) + val(r.id)
     return t
   }, [rubrosVis, txt])
   const { bruto, totOp, real, haDiaTotal, haDiaReal } = useMemo(() => {
@@ -216,6 +226,7 @@ export default function CuadroPresupuestal({ finca, fincas, esJefe }) {
     // en Rentabilidad); el REAL excluye además activos y mejoras (incluye_real).
     let b = 0, to = 0, rl = 0
     for (const r of rubrosVis) {
+      if (r.soloVer) continue            // "Solo se ve": no suma al total ni al ha·día
       const v = val(r.id); b += v
       if (r.grupo !== 'BALANCEADO_LARVA') to += v
       if (r.incluye_real) rl += v
@@ -248,6 +259,14 @@ export default function CuadroPresupuestal({ finca, fincas, esJefe }) {
     const { error: e2 } = await supabase.schema('produccion').from('cuadro_valor').upsert(filas, { onConflict: 'cuadro_mes_id,rubro_id' })
     setGuardando(false)
     setAviso(e2 ? { tipo: 'error', texto: 'No se pudieron guardar los valores. ' + e2.message } : { tipo: 'ok', texto: `Cuadro de ${MESES[mes - 1]} ${anio} guardado.` })
+  }
+
+  async function cambiarSoloVer(r, soloVer) {
+    setRubros(rs => rs.map(x => x.id === r.id ? { ...x, soloVer } : x))
+    // Guarda la opción y ajusta el ha·día ya guardado de TODOS los meses de la finca.
+    const { error } = await supabase.schema('produccion').rpc('fn_cuadro_solo_ver', { p_finca: finca.id, p_rubro: r.id, p_solo_ver: soloVer })
+    if (error) { setRubros(rs => rs.map(x => x.id === r.id ? { ...x, soloVer: !soloVer } : x)); setAviso({ tipo: 'error', texto: 'No se pudo cambiar la fila. ' + error.message }); return }
+    setAviso({ tipo: 'ok', texto: `“${r.nombre}” ahora ${soloVer ? 'solo se ve: no suma' : 'suma'} en todos los meses de ${finca.nombre}. El ha·día de los meses ya guardados se actualizó.` })
   }
 
   async function agregarRubro(grupo) {
@@ -350,13 +369,21 @@ export default function CuadroPresupuestal({ finca, fincas, esJefe }) {
                           {esApp && <span style={{ fontSize: '9.5px', color: '#185FA5', background: '#e8f1fb', borderRadius: '10px', padding: '1px 7px', marginLeft: '6px' }}>App</span>}
                           {sobre && <span onClick={() => restaurarApp(r)} style={{ fontSize: '10px', color: GRIS, marginLeft: '8px', cursor: 'pointer' }} title="Volver al valor de la app">↺ app {dinero(appVals[r.id] || 0)}</span>}
                         </span>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                          {esJefe ? (
+                            <select value={r.soloVer ? 'ver' : 'suma'} onChange={e => cambiarSoloVer(r, e.target.value === 'ver')}
+                              title="Suma: entra al total del mes (lo normal). Solo se ve: se muestra pero no suma, como las filas informativas del Excel."
+                              style={{ ...inp, padding: '4px 6px', fontSize: '11.5px', width: '104px', color: r.soloVer ? '#854F0B' : GRIS, background: r.soloVer ? '#FBF3E4' : 'white', borderColor: r.soloVer ? '#ecd9b4' : BORDE }}>
+                              <option value="suma">Suma</option>
+                              <option value="ver">Solo se ve</option>
+                            </select>
+                          ) : r.soloVer && <span style={{ fontSize: '10.5px', color: '#854F0B', background: '#FBF3E4', borderRadius: '10px', padding: '1px 8px' }}>Solo se ve</span>}
                           <span style={{ fontSize: '12px', color: GRIS }}>$</span>
                           <input value={txt[r.id] || ''} disabled={!esJefe} placeholder="0,00" inputMode="decimal"
                             onChange={e => cambiar(r, e.target.value)}
                             onFocus={e => e.target.select()}
                             onBlur={e => setTxt(t => ({ ...t, [r.id]: e.target.value.trim() === '' ? '' : num2(parseNum(e.target.value)) }))}
-                            style={{ ...inp, width: '118px', textAlign: 'right', padding: '5px 9px', background: esApp && !sobre ? '#f3f9ff' : 'white' }} />
+                            style={{ ...inp, width: '118px', textAlign: 'right', padding: '5px 9px', background: esApp && !sobre ? '#f3f9ff' : 'white', ...(r.soloVer ? { textDecoration: 'line-through', color: '#9fb0bf' } : {}) }} />
                         </span>
                       </div>
                     )
@@ -376,7 +403,7 @@ export default function CuadroPresupuestal({ finca, fincas, esJefe }) {
       )}
 
       <div style={{ marginTop: '14px', marginBottom: '10px', background: 'white', border: '0.5px solid ' + BORDE, borderRadius: '12px', padding: '11px 15px', display: 'flex', alignItems: 'center', gap: '22px', flexWrap: 'wrap' }}>
-        <span style={{ fontSize: '11px', color: '#9fb0bf', textTransform: 'uppercase', letterSpacing: '.03em', minWidth: '150px' }}>Deducción administrativa<br /><span style={{ textTransform: 'none', letterSpacing: 0 }}>solo resta del ha·día REAL</span></span>
+        <span style={{ fontSize: '11px', color: '#9fb0bf', textTransform: 'uppercase', letterSpacing: '.03em', minWidth: '150px', maxWidth: '260px' }}>Deducción administrativa<br /><span style={{ textTransform: 'none', letterSpacing: 0, lineHeight: 1.45, display: 'inline-block', marginTop: '2px' }}>Gastos que la finca sí pagó pero que no son costo de las piscinas (sueldos de oficina, gerente, gastos del grupo). Cuentan en el TOTAL y se restan solo del REAL.</span></span>
         {[['Sueldos administrativos', dedSueldos, setDedSueldos], ['Beneficios sociales', dedBenef, setDedBenef]].map(([lbl, v, set]) => (
           <label key={lbl} style={{ fontSize: '12px', color: GRIS, display: 'inline-flex', alignItems: 'center', gap: '7px' }}>{lbl}
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}><span style={{ color: GRIS }}>$</span>
@@ -387,6 +414,16 @@ export default function CuadroPresupuestal({ finca, fincas, esJefe }) {
           </label>
         ))}
       </div>
+
+      <details style={{ marginBottom: '12px', background: '#f8fafc', border: '0.5px solid ' + BORDE, borderRadius: '12px', padding: '10px 15px', fontSize: '12.5px', color: '#51606c', lineHeight: 1.6 }}>
+        <summary style={{ cursor: 'pointer', fontWeight: 500, color: NAVY }}>¿Qué es el ha·día TOTAL y el REAL?</summary>
+        <div style={{ marginTop: '8px' }}>
+          <div><b style={{ fontWeight: 500, color: '#185FA5' }}>ha·día TOTAL</b> = todo lo que gastó la finca en el mes (sin balanceado ni larva) ÷ hectáreas ÷ días. Es el gasto completo.</div>
+          <div style={{ marginTop: '4px' }}><b style={{ fontWeight: 500, color: VERDE }}>ha·día REAL</b> = solo lo que cuesta producir en las piscinas. Al TOTAL se le quitan las <b style={{ fontWeight: 500 }}>mejoras</b>, los <b style={{ fontWeight: 500 }}>activos fijos</b> y la <b style={{ fontWeight: 500 }}>deducción administrativa</b>. Es el que se usa para el costo de cada piscina en Rentabilidad y Reportes.</div>
+          <div style={{ marginTop: '4px' }}>Ejemplo: si la finca pagó $6.000 de gastos de oficina, se escriben en su rubro (cuentan en el TOTAL) y también en la deducción administrativa, para que no carguen el costo de las piscinas.</div>
+          <div style={{ marginTop: '4px' }}>En cada fila puedes elegir <b style={{ fontWeight: 500 }}>Suma</b> (lo normal) o <b style={{ fontWeight: 500 }}>Solo se ve</b>: la fila se muestra tachada y no suma a nada, como las filas informativas del Excel (dividendos, pedidos de trabajadores…). Vale para todos los meses de la finca.</div>
+        </div>
+      </details>
 
       {(() => {
         const h = parseNum(ha), d = Number(dias) || 0, div = h > 0 && d > 0 ? h * d : 0
@@ -445,7 +482,7 @@ export default function CuadroPresupuestal({ finca, fincas, esJefe }) {
         <div style={{ background: '#e7f6ef', borderRadius: '10px', padding: '12px 14px' }}>
           <div style={{ fontSize: '11px', color: VERDE }}>ha·día REAL</div>
           <div style={{ fontSize: '21px', fontWeight: 500, color: VERDE }}>${num2(haDiaReal)}</div>
-          <div style={{ fontSize: '9.5px', color: '#9fb0bf' }}>sin activos, mejoras ni admin · → Rentabilidad</div>
+          <div style={{ fontSize: '9.5px', color: '#9fb0bf' }}>sin mejoras, activos ni deducción adm. · → Rentabilidad</div>
         </div>
       </div>
 
@@ -485,7 +522,7 @@ function TablaComparativa({ finca, anio, cargando, cmp, rubrosVis, abierto, setA
   })
   const vOf = (m, rid) => cmp.porMes[m]?.valores[rid] || 0
   const grpItems = g => rubrosVis.filter(r => r.grupo === g)
-  const grpTot = (m, g) => grpItems(g).reduce((s, r) => s + vOf(m, r.id), 0)
+  const grpTot = (m, g) => grpItems(g).reduce((s, r) => s + (r.soloVer ? 0 : vOf(m, r.id)), 0)
   const hdia = (m, k) => Number(cmp.porMes[m]?.[k]) || 0
   const cab = (m) => cmp.porMes[m] || {}
   const cols = sel.length
@@ -554,8 +591,8 @@ function TablaComparativa({ finca, anio, cargando, cmp, rubrosVis, abierto, setA
                   </tr>
                   {open && items.map(r => (
                     <tr key={r.id}>
-                      <td style={{ ...th1, padding: '6px 14px 6px 30px', fontSize: '12px', color: '#51606c' }}>{r.nombre}</td>
-                      {sel.map((m) => <td key={m} style={{ padding: '6px 12px', textAlign: 'right', fontSize: '12px', color: '#51606c', background: 'transparent', borderBottom: '0.5px solid #f1f5f9', whiteSpace: 'nowrap' }}>{dinero(vOf(m, r.id))}</td>)}
+                      <td style={{ ...th1, padding: '6px 14px 6px 30px', fontSize: '12px', color: '#51606c' }}>{r.nombre}{r.soloVer && <span style={{ fontSize: '10px', color: '#854F0B', marginLeft: '6px' }}>· solo se ve</span>}</td>
+                      {sel.map((m) => <td key={m} style={{ padding: '6px 12px', textAlign: 'right', fontSize: '12px', color: r.soloVer ? '#9fb0bf' : '#51606c', textDecoration: r.soloVer ? 'line-through' : 'none', background: 'transparent', borderBottom: '0.5px solid #f1f5f9', whiteSpace: 'nowrap' }}>{dinero(vOf(m, r.id))}</td>)}
                     </tr>
                   ))}
                 </Fragment>
@@ -758,14 +795,17 @@ function Dashboard({ fincas, esJefe, setVista }) {
         let vs = []   // paginar: con varias fincas×meses se pasa de 1000 filas
         for (let from = 0; ; from += 1000) {
           const r = await supabase.schema('produccion').from('cuadro_valor')
-            .select('valor, rubro:rubro_id(grupo, nombre)').in('cuadro_mes_id', mesIds).range(from, from + 999)
+            .select('cuadro_mes_id, rubro_id, valor, rubro:rubro_id(grupo, nombre)').in('cuadro_mes_id', mesIds).range(from, from + 999)
           const chunk = r.data || []
           vs = vs.concat(chunk)
           if (chunk.length < 1000) break
         }
         if (!vivo) return
+        const sv = await soloVerDe(idsSel); if (!vivo) return
+        const fincaDe = {}; (cms || []).forEach(c => { fincaDe[c.id] = c.finca_id })
         vs.forEach(v => {
           const g = v.rubro?.grupo; if (!g) return
+          if (sv.has(fincaDe[v.cuadro_mes_id] + ':' + v.rubro_id)) return
           grupos[g] = (grupos[g] || 0) + Number(v.valor || 0)
           ;(sub[g] = sub[g] || {})[v.rubro.nombre] = (sub[g][v.rubro.nombre] || 0) + Number(v.valor || 0)
         })
@@ -1011,13 +1051,14 @@ function ComparaFincas({ visibles, idsSel, anio }) {
       if (ids.length) {
         for (let from = 0; ; from += 1000) {
           const r = await supabase.schema('produccion').from('cuadro_valor')
-            .select('cuadro_mes_id, valor, rubro:rubro_id(grupo, nombre)').in('cuadro_mes_id', ids)
+            .select('cuadro_mes_id, rubro_id, valor, rubro:rubro_id(grupo, nombre)').in('cuadro_mes_id', ids)
             .range(from, from + 999)
           const chunk = r.data || []
           vs = vs.concat(chunk)
           if (chunk.length < 1000) break
         }
       }
+      const sv = await soloVerDe(idsSel)
       if (!vivo) return
       const byId = {}; (cms || []).forEach(c => { byId[c.id] = c })
       const porFinca = {}
@@ -1030,6 +1071,7 @@ function ComparaFincas({ visibles, idsSel, anio }) {
       })
       vs.forEach(v => {
         const c = byId[v.cuadro_mes_id]; const g = v.rubro?.grupo; if (!c || !g) return
+        if (sv.has(c.finca_id + ':' + v.rubro_id)) return
         const node = porFinca[c.finca_id]?.[c.mes]; if (!node) return
         node.grupos[g] = (node.grupos[g] || 0) + Number(v.valor || 0)
         const sn = v.rubro?.nombre; if (sn) (node.sub[g] = node.sub[g] || {})[sn] = (node.sub[g][sn] || 0) + Number(v.valor || 0)
