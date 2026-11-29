@@ -315,7 +315,7 @@ export default function Estimacion({ finca, esJefe, nombre }) {
     const ids = lista.map(c => c.id)
     const piscIds = lista.map(c => c.piscina.id)
     if (!ids.length) { setCiclos([]); setSel(''); setCargando(false); return }
-    const [{ data: mu }, { data: al }, { data: bv }, { data: ap }, { data: fr }, { data: pf }, { data: pp }, { data: sp }, { data: apPrev }, { data: prod }, { data: inv }, { data: tran }, { data: par }, { data: pc }, { data: gtq }] = await Promise.all([
+    const [{ data: mu }, { data: al }, { data: bv }, { data: ap }, { data: fr }, { data: pf }, { data: pp }, { data: sp }, { data: apPrev }, { data: prod }, { data: inv }, { data: tran }, { data: par }, { data: pc }, { data: gtq }, { data: entr }] = await Promise.all([
       supabase.schema('produccion').from('muestreo').select('ciclo_id, fecha, peso_gramos').in('ciclo_id', ids).lte('fecha', hasta).order('fecha'),
       supabase.schema('produccion').from('alimentacion').select('ciclo_id, fecha, libras, sin_alimentacion, precio_saco, producto_id').in('ciclo_id', ids).lte('fecha', hasta),
       supabase.schema('produccion').from('biomasa_validada').select('ciclo_id, fuente, valor_lb, fecha_ref, validada_por, validada_en').in('ciclo_id', ids).lte('fecha_ref', hasta).order('validada_en', { ascending: false }),
@@ -332,7 +332,10 @@ export default function Estimacion({ finca, esJefe, nombre }) {
       supabase.schema('produccion').from('precio_camaron').select('tipo, orden, etiqueta, precio').order('orden'),
       // Gramaje teórico escrito los domingos (pantalla Gramaje).
       supabase.schema('produccion').from('gramaje_teorico').select('ciclo_id, fecha, peso_teorico').in('ciclo_id', ids).lte('fecha', hasta).order('fecha'),
+      // Peso con que llegó por transferencia (para piscinas sin gramaje de precría).
+      supabase.schema('produccion').from('evento_destino').select('ciclo_destino_id, evento:evento_id(gramaje)').in('ciclo_destino_id', ids),
     ])
+    const gEntDe = {}; (entr || []).forEach(t => { if (Number(t.evento?.gramaje) > 0) gEntDe[t.ciclo_destino_id] = Number(t.evento.gramaje) })
     const teoDe = {}; (gtq || []).forEach(t => { (teoDe[t.ciclo_id] ||= []).push({ fecha: t.fecha, g: Number(t.peso_teorico) }) })
     const muDe = {}; (mu || []).forEach(m => { (muDe[m.ciclo_id] ||= []).push({ fecha: m.fecha, peso: Number(m.peso_gramos) }) })
     const alDe = {}; (al || []).forEach(r => { if (!r.sin_alimentacion) (alDe[r.ciclo_id] ||= []).push({ fecha: r.fecha, lb: Number(r.libras) || 0 }) })
@@ -389,6 +392,10 @@ export default function Estimacion({ finca, esJefe, nombre }) {
       const gramaje = ms.length ? ms[ms.length - 1].peso : 0
       const prev = [...ms].reverse().find(m => m.fecha <= ini14)
       const siembra = c.fecha_ocupacion || c.fecha_siembra
+      // Peso de entrada a la piscina: gramaje de precría/siembra o, si llegó por
+      // transferencia, el gramaje de la transferencia. Antes las transferidas
+      // quedaban con 0,5 g y sin punto de partida → 0,00 g/día y "117 días atrasado".
+      const gEntrada = Number(c.gramaje_precria) > 0 ? Number(c.gramaje_precria) : (gEntDe[c.id] || null)
       const als = alDe[c.id] || []
       const v = ventana14(alRawDe[c.id] || [], hasta)
       const fl = ventanaFlat(alRawDe[c.id] || [], hasta)
@@ -397,7 +404,7 @@ export default function Estimacion({ finca, esJefe, nombre }) {
         area: Number(c.piscina.hectareas) || 0, tolvas: c.piscina.tolvas != null ? Number(c.piscina.tolvas) : null,
         raciones: c.piscina.raciones != null ? Number(c.piscina.raciones) : null,
         productoId: (prodCic[c.id] || {}).pid || null,
-        larva: Number(c.cantidad_larva) || 0, pl: Number(c.gramaje_precria) || 0.5, siembra,
+        larva: Number(c.cantidad_larva) || 0, pl: gEntrada || 0.5, siembra,
         gramaje, ultMuestreo: ms.length ? ms[ms.length - 1].fecha : null,
         muestreos: ms.map(m => ({ dia: diasEntre(siembra, m.fecha), g: m.peso, fecha: m.fecha })).filter(p => p.dia >= 0 && p.g > 0),
         // Teórico del domingo: serie para la curva + el último con su real y diferencia.
@@ -407,7 +414,9 @@ export default function Estimacion({ finca, esJefe, nombre }) {
           const t = tl[tl.length - 1]; const real = ms.find(m => m.fecha === t.fecha)
           return { fecha: t.fecha, g: t.g, real: real ? real.peso : null, dif: real ? real.peso - t.g : null }
         })(),
-        gIni: prev ? prev.peso : 0, diasIni: prev ? diasEntre(siembra, prev.fecha) : 0,
+        // Si no hay muestreo de hace 14+ días (piscina recién llenada), se mide
+        // desde que entró a la piscina con su peso de entrada.
+        gIni: prev ? prev.peso : (gEntrada || 0), diasIni: prev ? diasEntre(siembra, prev.fecha) : 0,
         consumoAcum: als.reduce((t, r) => t + r.lb, 0),
         // Consumo oficial (lb/semana) = promedio PLANO de la ventana elegida (14 por
         // defecto), incluyendo ayunos como el Excel. consVentDe() lo recalcula según
@@ -1167,7 +1176,7 @@ export default function Estimacion({ finca, esJefe, nombre }) {
                 <div style={{ minWidth: '74px' }}><div style={{ fontSize: '11px', color: GRIS }}>Semanal</div><div style={{ fontSize: '22px', fontWeight: 500, color: NAVY }}>{num1(est.gDiaObs * 7)} <span style={{ fontSize: '11px', color: '#9fb0bf' }}>g/sem</span></div></div>
               </div>
               <div style={{ width: '0.5px', alignSelf: 'stretch', background: BORDE, minHeight: '46px' }} />
-              <div style={{ flex: '0 1 54%', minWidth: '200px' }}><Curva puntos={fila.muestreos || []} gramaje={fila.gramaje} teoricos={fila.teoricos || []} /></div>
+              <div style={{ flex: '0 1 54%', minWidth: '200px' }}><Curva puntos={fila.muestreos || []} gramaje={fila.gramaje} teoricos={fila.teoricos || []} pl={fila.pl} /></div>
             </div>
             <div style={{ display: 'flex', gap: '14px', marginTop: '10px', fontSize: '11px', color: GRIS, flexWrap: 'wrap', alignItems: 'center' }}>
               <span><span style={{ display: 'inline-block', width: '14px', borderTop: '2px solid ' + AZUL, marginRight: '5px', verticalAlign: 'middle' }} />Observado</span>
@@ -2006,9 +2015,13 @@ function TeoTxt({ t }) {
   return <span title={`Real ${num1(t.real)} g · teórico ${num1(t.g)} g (${corta(t.fecha)})`} style={{ color: t.dif >= 0 ? VERDE : ROJO, fontWeight: 500 }}>{t.dif >= 0 ? '+' : ''}{num1(t.dif)} g</span>
 }
 
-function Curva({ puntos, gramaje, teoricos = [] }) {
+function Curva({ puntos, gramaje, teoricos = [], pl = 0.5 }) {
   const [hi, setHi] = useState(null)
-  const obj = TABLA_CRECIMIENTO.filter(r => r.g <= gramaje * 1.08).map(r => ({ dia: r.diaEq, g: r.g }))
+  // Objetivo alineado a los días EN LA PISCINA: arranca en el peso de entrada (pl).
+  const T = TABLA_CRECIMIENTO
+  let d0 = T[0].diaEq
+  for (let i = 1; i < T.length; i++) if (pl <= T[i].g) { const a = T[i - 1], b = T[i]; d0 = a.diaEq + (pl - a.g) / ((b.g - a.g) || 1) * (b.diaEq - a.diaEq); break }
+  const obj = [{ dia: 0, g: Math.max(pl, T[0].g) }, ...T.filter(r => r.g > pl && r.g <= gramaje * 1.08).map(r => ({ dia: r.diaEq - d0, g: r.g }))]
   const obs = [...puntos].sort((a, b) => a.dia - b.dia)
   if (obs.length < 2) return <div style={{ fontSize: '11.5px', color: '#9fb0bf', padding: '18px 0', textAlign: 'center' }}>Aún no hay suficientes muestreos para dibujar la curva.</div>
   const W = 640, H = 118, padL = 6, padR = 10, padT = 10, padB = 8
