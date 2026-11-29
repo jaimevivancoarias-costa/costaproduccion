@@ -469,7 +469,7 @@ export default function RegistroInsumos({ finca, esJefe, soloLectura, lunes, set
   return (
     <div style={{ fontFamily: 'Inter, system-ui, sans-serif', color: NAVY, padding: '1.4rem 1.4rem 4rem', background: '#eef2f6', minHeight: '100%' }}>
 
-      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between',
+      <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between',
                     gap: '18px', flexWrap: 'wrap', marginBottom: '1rem' }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -483,6 +483,10 @@ export default function RegistroInsumos({ finca, esJefe, soloLectura, lunes, set
           </div>
           <div style={{ fontSize: '13px', color: GRIS }}>
             Semana {semanaISO(lunes).semana} · {cortita(lunes)} – {cortita(domingo)}
+          </div>
+          <div style={{ marginTop: '12px', display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+            <FiltroInsumos cosa="piscina" conteo={false} opciones={opcPisc} valor={filtrosPisc} onCambio={setFiltrosPisc} />
+            <FiltroInsumos opciones={insumos} valor={filtros} onCambio={setFiltros} nPisc={visibles.length} />
           </div>
         </div>
         <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
@@ -529,12 +533,6 @@ export default function RegistroInsumos({ finca, esJefe, soloLectura, lunes, set
 
 
 
-      <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '18px', flexWrap: 'wrap' }}>
-        <div style={{ marginLeft: 'auto', display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-          <FiltroInsumos cosa="piscina" conteo={false} opciones={opcPisc} valor={filtrosPisc} onCambio={setFiltrosPisc} />
-          <FiltroInsumos opciones={insumos} valor={filtros} onCambio={setFiltros} nPisc={visibles.length} />
-        </div>
-      </div>
 
       {cargando ? (
         <div style={{ padding: '40px', textAlign: 'center', color: GRIS, fontSize: '13px' }}>

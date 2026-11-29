@@ -979,7 +979,7 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
   return (
     <div style={{ fontFamily: 'Inter, system-ui, sans-serif', color: NAVY, padding: '1.4rem 1.4rem 4rem', background: '#eef2f6', minHeight: '100%' }}>
 
-      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between',
+      <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between',
                     gap: '18px', flexWrap: 'wrap', marginBottom: '1rem' }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -993,6 +993,16 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
           </div>
           <div style={{ fontSize: '13px', color: GRIS }}>
             Semana {semanaISO(lunes).semana} · {cortita(lunes)} – {cortita(fechas[6])}
+          </div>
+          <div style={{ marginTop: '12px', display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+            <FiltroBalanceados cosa="piscina" conteo={false} opciones={opcPisc} valor={filtrosPisc} onCambio={setFiltrosPisc} />
+            <FiltroBalanceados opciones={productos} valor={filtros} onCambio={setFiltros} nPisc={visibles.length} />
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12px',
+                            color: verSacos ? AZUL : GRIS, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+              <input type="checkbox" checked={verSacos} onChange={e => setVerSacos(e.target.checked)}
+                     style={{ accentColor: AZUL, margin: 0 }} />
+              Mostrar sacos
+            </label>
           </div>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', alignItems: 'flex-end' }}>
@@ -1045,18 +1055,6 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
         </div>
       )}
 
-      <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap' }}>
-        <div style={{ marginLeft: 'auto', display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-          <FiltroBalanceados cosa="piscina" conteo={false} opciones={opcPisc} valor={filtrosPisc} onCambio={setFiltrosPisc} />
-          <FiltroBalanceados opciones={productos} valor={filtros} onCambio={setFiltros} nPisc={visibles.length} />
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12px',
-                          color: verSacos ? AZUL : GRIS, cursor: 'pointer', whiteSpace: 'nowrap' }}>
-            <input type="checkbox" checked={verSacos} onChange={e => setVerSacos(e.target.checked)}
-                   style={{ accentColor: AZUL, margin: 0 }} />
-            Mostrar sacos
-          </label>
-        </div>
-      </div>
 
       {aviso && (
         <div style={{ padding: '10px 14px', borderRadius: '9px', marginBottom: '10px', fontSize: '13px',
