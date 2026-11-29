@@ -393,7 +393,7 @@ export default function Gramaje({ finca, esJefe, soloLectura, lunes, setLunes })
     // Crec. diario = (peso último − gramaje de precría/transferencia) / días de engorde.
     // Último peso medido (miércoles o domingo, incluye lo escrito sin guardar)
     // y los días en la piscina HASTA esa medición.
-    const todos = [...(serie[f.cicloId] || [])]
+    const todos = (serie[f.cicloId] || []).filter(m => m.fecha <= fechas[6])
     muestreos.forEach(fe => { const v = numDec(valores[`${f.piscinaId}|${fe}`]); if (v != null && !todos.some(m => m.fecha === fe)) todos.push({ fecha: fe, peso: v }) })
     todos.sort((a, b) => (a.fecha < b.fecha ? -1 : 1))
     const ult = todos.length ? todos[todos.length - 1] : null
