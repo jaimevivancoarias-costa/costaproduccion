@@ -44,6 +44,7 @@ export default function CuadroPresupuestal({ finca, fincas, esJefe }) {
   const [catIns, setCatIns] = useState({})      // insumo_id -> categoria_presupuesto
   const [ha, setHa] = useState('')
   const [dias, setDias] = useState(String(diasDelMes(hoy.getFullYear(), hoy.getMonth() + 1)))
+  const [haAuto, setHaAuto] = useState('')   // de dónde salieron las hectáreas si no estaban guardadas
   const [dedSueldos, setDedSueldos] = useState('')   // sueldos administrativos (se resta solo del REAL)
   const [dedBenef, setDedBenef] = useState('')       // beneficios sociales de esos sueldos
   const [txt, setTxt] = useState({})            // rubro_id -> string del valor mostrado
@@ -117,10 +118,26 @@ export default function CuadroPresupuestal({ finca, fincas, esJefe }) {
       const { data: cm } = await supabase.schema('produccion').from('cuadro_mes')
         .select('id, hectareas, dias, deduccion_sueldos, deduccion_beneficios').eq('finca_id', finca.id).eq('anio', anio).eq('mes', mes).maybeSingle()
       const app = await cargarAppVals(anio, mes)
+      // Hectáreas por defecto si el mes no las tiene: las del último mes cargado
+      // de la finca; si no hay, la suma de las piscinas de engorde.
+      let haDef = '', haOrigen = ''
+      if (!cm || !(Number(cm.hectareas) > 0)) {
+        const { data: prevs } = await supabase.schema('produccion').from('cuadro_mes')
+          .select('anio, mes, hectareas').eq('finca_id', finca.id).gt('hectareas', 0)
+          .order('anio', { ascending: false }).order('mes', { ascending: false }).limit(1)
+        if (prevs && prevs.length) { haDef = num2(prevs[0].hectareas); haOrigen = 'último mes cargado' }
+        else {
+          const { data: ps } = await supabase.schema('produccion').from('piscina')
+            .select('hectareas').eq('finca_id', finca.id).eq('activa', true).eq('tipo', 'engorde').eq('es_reservorio', false)
+          const t = (ps || []).reduce((a, p) => a + (Number(p.hectareas) || 0), 0)
+          if (t > 0) { haDef = num2(t); haOrigen = 'piscinas de engorde' }
+        }
+      }
       if (!vivo) return
+      setHaAuto(haOrigen)
       const saved = {}
       if (cm) {
-        setHa(cm.hectareas ? String(cm.hectareas) : ''); setDias(String(cm.dias || diasDelMes(anio, mes)))
+        setHa(Number(cm.hectareas) > 0 ? String(cm.hectareas) : haDef); setDias(String(cm.dias || diasDelMes(anio, mes)))
         setDedSueldos(cm.deduccion_sueldos ? num2(cm.deduccion_sueldos) : '')
         setDedBenef(cm.deduccion_beneficios ? num2(cm.deduccion_beneficios) : '')
         const { data: vs } = await supabase.schema('produccion').from('cuadro_valor')
@@ -128,7 +145,7 @@ export default function CuadroPresupuestal({ finca, fincas, esJefe }) {
         if (!vivo) return
         ;(vs || []).forEach(v => { saved[v.rubro_id] = { valor: Number(v.valor), editado: v.editado, fuente: v.fuente } })
       } else {
-        setHa(''); setDias(String(diasDelMes(anio, mes))); setDedSueldos(''); setDedBenef('')
+        setHa(haDef); setDias(String(diasDelMes(anio, mes))); setDedSueldos(''); setDedBenef('')
       }
       setAppVals(app)
       const nt = {}; const ed = new Set()
@@ -294,7 +311,8 @@ export default function CuadroPresupuestal({ finca, fincas, esJefe }) {
       ) : (<>
       <div style={{ display: 'flex', gap: '10px', marginBottom: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
         <label style={{ fontSize: '12.5px', color: GRIS, display: 'inline-flex', alignItems: 'center', gap: '7px' }}>Hectáreas
-          <input value={ha} onChange={e => setHa(e.target.value)} disabled={!esJefe} placeholder="108,24" style={{ ...inp, width: '90px' }} /></label>
+          <input value={ha} onChange={e => { setHa(e.target.value); setHaAuto('') }} disabled={!esJefe} placeholder="108,24" style={{ ...inp, width: '90px' }} />
+          {haAuto && <span style={{ fontSize: '11px', color: '#9fb0bf' }}>del {haAuto} · revisa y Guarda</span>}</label>
         <label style={{ fontSize: '12.5px', color: GRIS, display: 'inline-flex', alignItems: 'center', gap: '7px' }}>Días del mes
           <input value={dias} onChange={e => setDias(e.target.value)} disabled={!esJefe} style={{ ...inp, width: '62px' }} /></label>
         <span style={{ marginLeft: 'auto', display: 'flex', gap: '12px', alignItems: 'center', fontSize: '10.5px', color: GRIS }}>
