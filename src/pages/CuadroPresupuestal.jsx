@@ -63,6 +63,7 @@ export default function CuadroPresupuestal({ finca, fincas, esJefe }) {
   const [guardando, setGuardando] = useState(false)
   const [aviso, setAviso] = useState(null)
   const [userId, setUserId] = useState(null)
+  const [menuImp, setMenuImp] = useState(false)
   const [modo, setModo] = useState('mes')        // 'mes' (edición) | 'comparar' (meses en columnas)
   const [cmp, setCmp] = useState(null)           // { porMes, meses } datos comparativos del año
   const [cmpCargando, setCmpCargando] = useState(false)
@@ -261,6 +262,74 @@ export default function CuadroPresupuestal({ finca, fincas, esJefe }) {
     setAviso(e2 ? { tipo: 'error', texto: 'No se pudieron guardar los valores. ' + e2.message } : { tipo: 'ok', texto: `Cuadro de ${MESES[mes - 1]} ${anio} guardado.` })
   }
 
+  // Imprimir / PDF: 'mes' = el mes abierto; 'anio' = todos los meses guardados del año en columnas.
+  async function imprimir(tipo) {
+    const vis = rubrosVis
+    const esLarva = r => r.grupo === 'BALANCEADO_LARVA' && (r.origen === 'larva' || /larva/i.test(r.nombre))
+    let cols   // [{ titulo, valores: {rubroId: n}, ha, dias, dedS, dedB, ht, hr }]
+    if (tipo === 'mes') {
+      const valores = {}; vis.forEach(r => { valores[r.id] = val(r.id) })
+      cols = [{ titulo: `${MESES[mes - 1]} ${anio}`, valores, ha: parseNum(ha), dias: Number(dias) || 0, dedS: parseNum(dedSueldos), dedB: parseNum(dedBenef), ht: haDiaTotal, hr: haDiaReal }]
+    } else {
+      const { data: cms } = await supabase.schema('produccion').from('cuadro_mes')
+        .select('id, mes, hectareas, dias, deduccion_sueldos, deduccion_beneficios, hadia_total, hadia_real')
+        .eq('finca_id', finca.id).eq('anio', anio).order('mes')
+      const ids = (cms || []).map(c => c.id); let vs = []
+      for (let from = 0; ids.length; from += 1000) {
+        const r = await supabase.schema('produccion').from('cuadro_valor').select('cuadro_mes_id, rubro_id, valor').in('cuadro_mes_id', ids).range(from, from + 999)
+        vs = vs.concat(r.data || []); if ((r.data || []).length < 1000) break
+      }
+      const by = {}; (cms || []).forEach(c => { by[c.id] = { titulo: MESES[c.mes - 1].slice(0, 3), valores: {}, ha: Number(c.hectareas) || 0, dias: c.dias, dedS: Number(c.deduccion_sueldos) || 0, dedB: Number(c.deduccion_beneficios) || 0, ht: Number(c.hadia_total) || 0, hr: Number(c.hadia_real) || 0 } })
+      vs.forEach(v => { if (by[v.cuadro_mes_id]) by[v.cuadro_mes_id].valores[v.rubro_id] = Number(v.valor) || 0 })
+      cols = (cms || []).map(c => by[c.id])
+      if (!cols.length) { setAviso({ tipo: 'error', texto: `No hay meses guardados en ${anio} para imprimir.` }); return }
+    }
+    const f2 = n => (Number(n) || 0).toLocaleString('es-EC', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    const esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    const sumG = (c, g, pred = () => true) => vis.filter(r => r.grupo === g && !r.soloVer && pred(r)).reduce((t, r) => t + (c.valores[r.id] || 0), 0)
+    const bruto = c => vis.filter(r => !r.soloVer).reduce((t, r) => t + (c.valores[r.id] || 0), 0)
+    const td = (t, cl = '') => `<td class="n ${cl}">${t}</td>`
+    let h = ''
+    for (const [g, gl] of GRUPOS) {
+      const items = vis.filter(r => r.grupo === g && cols.some(c => Math.abs(c.valores[r.id] || 0) > 0.004))
+      h += `<tr class="g"><td>${esc(gl)}</td>${cols.map(c => td(f2(sumG(c, g)))).join('')}</tr>`
+      for (const r of items) h += `<tr class="${r.soloVer ? 'sv' : ''}"><td class="i">${esc(r.nombre)}${r.soloVer ? ' <small>(no suma)</small>' : ''}</td>${cols.map(c => td(c.valores[r.id] ? f2(c.valores[r.id]) : '')).join('')}</tr>`
+    }
+    const fila = (lbl, fn, cl = '') => `<tr class="${cl}"><td>${lbl}</td>${cols.map(c => td(fn(c))).join('')}</tr>`
+    const noIncl = c => sumG(c, 'BALANCEADO_LARVA') + sumG(c, 'MEJORAS') + sumG(c, 'ACTIVOS') + c.dedS + c.dedB
+    h += fila('TOTAL COSTOS BRUTOS', c => f2(bruto(c)), 't')
+    h += fila('Hectáreas × días', c => `${f2(c.ha)} × ${c.dias}`, 'm')
+    h += fila('COSTO HA·DÍA TOTAL', c => f2(c.ht), 't az')
+    h += fila('Larva', c => f2(sumG(c, 'BALANCEADO_LARVA', esLarva)), 'm')
+    h += fila('Balanceado', c => f2(sumG(c, 'BALANCEADO_LARVA', r => !esLarva(r))), 'm')
+    h += fila('Mejoras (costos de inversión)', c => f2(sumG(c, 'MEJORAS')), 'm')
+    h += fila('Activos fijos', c => f2(sumG(c, 'ACTIVOS')), 'm')
+    h += fila('Sueldos administrativos', c => f2(c.dedS), 'm')
+    h += fila('Beneficios sociales', c => f2(c.dedB), 'm')
+    h += fila('TOTAL COSTOS NO INCLUIDOS EN COSTO/HA/DÍA', c => f2(noIncl(c)), 't')
+    h += fila('TOTAL COSTOS PARA RESULTADOS DE PISCINAS', c => f2(bruto(c) - noIncl(c)), 't')
+    h += fila('COSTO HA·DÍA REAL', c => f2(c.hr), 't ve')
+    const titulo = tipo === 'mes' ? `${MESES[mes - 1]} ${anio}` : `Año ${anio} · ${cols.length} meses`
+    const doc = `<!doctype html><html><head><meta charset="utf-8"><title>Cuadro presupuestal ${esc(finca.nombre)} ${esc(titulo)}</title><style>
+      @page { size: ${tipo === 'mes' ? 'portrait' : 'landscape'}; margin: 12mm }
+      body { font-family: Inter, Arial, sans-serif; color: #022847; font-size: ${tipo === 'mes' ? 11 : 9}px }
+      h1 { font-size: 15px; margin: 0 } .sub { color: #7d8fa0; margin: 2px 0 10px }
+      table { width: 100%; border-collapse: collapse } td { padding: 3px 5px; border-bottom: 0.5px solid #e3eaf1 }
+      th { text-align: right; padding: 4px 5px; border-bottom: 1px solid #022847; font-weight: 600 } th:first-child { text-align: left }
+      .n { text-align: right; white-space: nowrap } .g td { background: #f3f7fb; font-weight: 600 } .i { padding-left: 14px }
+      .sv td { color: #9fb0bf; text-decoration: line-through } .sv small { text-decoration: none }
+      .t td { font-weight: 600; border-top: 1px solid #c9d6e2 } .m td { color: #51606c } .m td:first-child { padding-left: 14px }
+      .az td { background: #eaf2fb; color: #185FA5 } .ve td { background: #e7f6ef; color: #0F6E56 }
+      tr { page-break-inside: avoid } * { -webkit-print-color-adjust: exact; print-color-adjust: exact }
+    </style></head><body>
+      <h1>${esc(finca.nombre)} · Cuadro presupuestal</h1><div class="sub">${esc(titulo)}${tipo === 'mes' ? ` · ${f2(cols[0].ha)} ha × ${cols[0].dias} días` : ''}</div>
+      <table><thead><tr><th>Rubro</th>${cols.map(c => `<th>${esc(c.titulo)}</th>`).join('')}</tr></thead><tbody>${h}</tbody></table>
+      <script>window.onload = () => { window.print() }</script></body></html>`
+    const w = window.open('', '_blank')
+    if (!w) { setAviso({ tipo: 'error', texto: 'El navegador bloqueó la ventana de impresión. Permite ventanas emergentes para esta página.' }); return }
+    w.document.open(); w.document.write(doc); w.document.close()
+  }
+
   async function cambiarSoloVer(r, soloVer) {
     setRubros(rs => rs.map(x => x.id === r.id ? { ...x, soloVer } : x))
     // Guarda la opción y ajusta el ha·día ya guardado de TODOS los meses de la finca.
@@ -295,6 +364,16 @@ export default function CuadroPresupuestal({ finca, fincas, esJefe }) {
           <div style={{ fontSize: '12.5px', color: GRIS }}>{finca.nombre} · {MESES[mes - 1]} {anio}</div>
         </div>
         <div style={{ display: 'flex', gap: '9px', alignItems: 'center', flexWrap: 'wrap' }}>
+          <span style={{ position: 'relative' }}>
+            <button onClick={() => setMenuImp(v => !v)} style={{ ...inp, cursor: 'pointer', padding: '7px 13px', fontSize: '12.5px', color: AZUL }}>🖨 Imprimir ▾</button>
+            {menuImp && (
+              <span style={{ position: 'absolute', right: 0, top: '110%', zIndex: 20, background: 'white', border: '0.5px solid ' + BORDE, borderRadius: '9px', boxShadow: '0 6px 18px rgba(2,40,71,.12)', overflow: 'hidden', minWidth: '190px' }}>
+                {[['mes', `Este mes (${MESES[mes - 1]})`], ['anio', `Todos los meses de ${anio}`]].map(([k, l]) => (
+                  <button key={k} onClick={() => { setMenuImp(false); imprimir(k) }} style={{ display: 'block', width: '100%', textAlign: 'left', padding: '9px 13px', border: 'none', borderBottom: '0.5px solid #f1f5f9', background: 'white', cursor: 'pointer', fontFamily: 'inherit', fontSize: '12.5px', color: NAVY }}>{l}</button>
+                ))}
+              </span>
+            )}
+          </span>
           {esJefe && (fincas || []).length > 1 && (
             <span style={{ display: 'inline-flex', border: '0.5px solid ' + BORDE, borderRadius: '9px', overflow: 'hidden', fontSize: '12.5px' }}>
               <button onClick={() => setVista('finca')} style={{ padding: '7px 13px', border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontWeight: 500, background: AZUL, color: 'white' }}>Por finca</button>
@@ -406,24 +485,12 @@ export default function CuadroPresupuestal({ finca, fincas, esJefe }) {
         </div>
       )}
 
-      <div style={{ marginTop: '14px', marginBottom: '10px', background: 'white', border: '0.5px solid ' + BORDE, borderRadius: '12px', padding: '11px 15px', display: 'flex', alignItems: 'center', gap: '22px', flexWrap: 'wrap' }}>
-        <span style={{ fontSize: '11px', color: '#9fb0bf', textTransform: 'uppercase', letterSpacing: '.03em', minWidth: '150px', maxWidth: '400px' }}>Otros costos no incluidos en el REAL<br /><span style={{ textTransform: 'none', letterSpacing: 0, lineHeight: 1.45, display: 'inline-block', marginTop: '2px' }}>En el Excel está abajo del total, en <b style={{ fontWeight: 500, color: GRIS }}>“Total costos no incluidos en costo/ha/día”</b>: después de larva, balanceado, mejoras y activos vienen montos como sueldos administrativos y beneficios sociales (Limonver, Nutrifeed) o gastos Marexport. Copia esos montos aquí; se restan solo del REAL. Si tu Excel no tiene, déjalo en 0.</span></span>
-        {[['Sueldos administrativos', dedSueldos, setDedSueldos], ['Beneficios sociales', dedBenef, setDedBenef]].map(([lbl, v, set]) => (
-          <label key={lbl} style={{ fontSize: '12px', color: GRIS, display: 'inline-flex', alignItems: 'center', gap: '7px' }}>{lbl}
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}><span style={{ color: GRIS }}>$</span>
-              <input value={v} disabled={!esJefe} placeholder="0,00" inputMode="decimal"
-                onChange={e => set(e.target.value)} onFocus={e => e.target.select()}
-                onBlur={e => set(e.target.value.trim() === '' ? '' : num2(parseNum(e.target.value)))}
-                style={{ ...inp, width: '120px', textAlign: 'right', padding: '6px 10px' }} /></span>
-          </label>
-        ))}
-      </div>
-
+      <div style={{ height: '14px' }} />
       <details style={{ marginBottom: '12px', background: '#f8fafc', border: '0.5px solid ' + BORDE, borderRadius: '12px', padding: '10px 15px', fontSize: '12.5px', color: '#51606c', lineHeight: 1.6 }}>
         <summary style={{ cursor: 'pointer', fontWeight: 500, color: NAVY }}>¿Qué es el ha·día TOTAL y el REAL?</summary>
         <div style={{ marginTop: '8px' }}>
           <div>• <b style={{ fontWeight: 500, color: '#185FA5' }}>ha·día TOTAL</b> = todo lo que gastó la finca en el mes (sin balanceado ni larva) ÷ hectáreas ÷ días. Es el gasto completo.</div>
-          <div style={{ marginTop: '4px' }}>• <b style={{ fontWeight: 500, color: VERDE }}>ha·día REAL</b> = solo lo que cuesta producir en las piscinas: al TOTAL se le quitan mejoras, activos fijos y los otros costos no incluidos. Es el que se usa para el costo de cada piscina.</div>
+          <div style={{ marginTop: '4px' }}>• <b style={{ fontWeight: 500, color: VERDE }}>ha·día REAL</b> = solo lo que cuesta producir en las piscinas: al TOTAL se le quitan los “costos no incluidos” (mejoras, activos y, si el Excel los tiene, sueldos administrativos y beneficios sociales). Es el que se usa para el costo de cada piscina.</div>
         </div>
       </details>
 
@@ -432,7 +499,8 @@ export default function CuadroPresupuestal({ finca, fincas, esJefe }) {
         const pd = v => div ? '$' + num2(v / div) : '—'
         const bl = totalesGrupo['BALANCEADO_LARVA'] || 0, act = totalesGrupo['ACTIVOS'] || 0, mej = totalesGrupo['MEJORAS'] || 0
         const sue = parseNum(dedSueldos), ben = parseNum(dedBenef), dedV = sue + ben
-        const paraResult = bruto - bl - act - mej - dedV
+        const larva = rubrosVis.filter(r => r.grupo === 'BALANCEADO_LARVA' && !r.soloVer && (r.origen === 'larva' || /larva/i.test(r.nombre))).reduce((t, r) => t + val(r.id), 0)
+        const noIncl = bl + mej + act + dedV
         const C = { th: { padding: '7px 15px', color: '#9fb0bf', fontSize: '10.5px', textTransform: 'uppercase', letterSpacing: '.03em' } }
         const fila = (k, monthly, perHa, opt = {}) => (<>
           <div style={{ padding: (opt.sub ? '3px 15px 3px 30px' : '6px 15px') + '', borderTop: opt.sub ? 'none' : '0.5px solid #f1f5f9', fontSize: opt.sub ? '11px' : '12px', fontWeight: opt.fuerte ? 500 : 400, color: opt.col || (opt.sub ? '#9fb0bf' : (opt.fuerte ? NAVY : '#51606c')), background: opt.bg || 'transparent' }}>{k}</div>
@@ -457,14 +525,26 @@ export default function CuadroPresupuestal({ finca, fincas, esJefe }) {
             </div>
             <div style={{ padding: '7px 15px', background: '#fcfdfe', borderTop: '0.5px solid #eef3f7', fontSize: '10.5px', color: '#9fb0bf' }}>Balanceado y larva ({dinero(bl)}) no entran: la Rentabilidad ya los cuenta aparte.</div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', borderTop: '0.5px solid #e6eef5' }}>
-              <div style={C.th}>Del total al real</div><div style={C.th}></div><div style={C.th}></div>
-              {fila('Costo ha·día TOTAL', '', '$' + num2(haDiaTotal))}
-              {fila('(−) Mejoras', dinero(mej), div ? '−$' + num2(mej / div) : '—', { col: '#854F0B' })}
-              {fila('(−) Activos fijos', dinero(act), div ? '−$' + num2(act / div) : '—', { col: '#854F0B' })}
-              {fila('(−) Otros costos no incluidos', dinero(dedV), div ? '−$' + num2(dedV / div) : '—', { col: '#854F0B' })}
-              {fila('· Sueldos administrativos', dinero(sue), pd(sue), { sub: true })}
-              {fila('· Beneficios sociales', dinero(ben), pd(ben), { sub: true })}
-              {fila('Total para resultados', dinero(paraResult), '', { fuerte: true })}
+              <div style={C.th}>Costos no incluidos en el ha·día · como el Excel</div><div style={C.th}></div><div style={C.th}></div>
+              {fila('Total costos brutos', dinero(bruto), '', { fuerte: true })}
+              {fila('Larva', dinero(larva), '', { sub: true })}
+              {fila('Balanceado', dinero(bl - larva), '', { sub: true })}
+              {fila('Mejoras (costos de inversión)', dinero(mej), '', { sub: true })}
+              {fila('Activos fijos', dinero(act), '', { sub: true })}
+              {[['Sueldos administrativos', dedSueldos, setDedSueldos], ['Beneficios sociales', dedBenef, setDedBenef]].map(([lbl, v, set]) => (
+                <Fragment key={lbl}>
+                  <div style={{ padding: '3px 15px 3px 30px', fontSize: '11px', color: '#9fb0bf', display: 'flex', alignItems: 'center' }}>{lbl}<span style={{ fontSize: '10px', color: '#854F0B', background: '#FBF3E4', borderRadius: '8px', padding: '0 6px', marginLeft: '6px' }} title="Solo si tu Excel los tiene en “Total costos no incluidos en costo/ha/día”. Si no, déjalo en 0.">se tipea si el Excel lo tiene</span></div>
+                  <div style={{ padding: '2px 10px', textAlign: 'right' }}>
+                    <input value={v} disabled={!esJefe} placeholder="0,00" inputMode="decimal"
+                      onChange={e => set(e.target.value)} onFocus={e => e.target.select()}
+                      onBlur={e => set(e.target.value.trim() === '' ? '' : num2(parseNum(e.target.value)))}
+                      style={{ ...inp, width: '110px', textAlign: 'right', padding: '3px 8px', fontSize: '11.5px' }} />
+                  </div>
+                  <div />
+                </Fragment>
+              ))}
+              {fila('Total costos no incluidos', dinero(noIncl), '', { col: '#854F0B' })}
+              {fila('Total para resultados de piscinas', dinero(bruto - noIncl), '', { fuerte: true })}
               {fila('Costo ha·día REAL', '', '$' + num2(haDiaReal), { fuerte: true, col: VERDE, bg: '#e7f6ef' })}
             </div>
           </div>
