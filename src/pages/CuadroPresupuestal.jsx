@@ -78,23 +78,32 @@ export default function CuadroPresupuestal({ finca, fincas, esJefe }) {
   const cargarAppVals = useCallback(async (y, m) => {
     const desde = `${y}-${String(m).padStart(2, '0')}-01`
     const hasta = new Date(y, m, 0).toISOString().slice(0, 10)
-    const [{ data: cons }, { data: dsl }] = await Promise.all([
+    // Insumos y diésel como el Excel / contabilidad: COMPRAS del mes + inventario
+    // inicial − inventario final (+ ajuste de conteos) = lo que se gastó. Los
+    // inventarios salen del cierre del mes (mismo que la hoja "Cierre del mes").
+    const [{ data: cons }, { data: ap }] = await Promise.all([
       supabase.schema('produccion').rpc('fn_reporte_consumo', { p_finca: finca.id, p_desde: desde, p_hasta: hasta }),
-      supabase.schema('produccion').rpc('fn_gasto_diesel_mes', { p_finca: finca.id, p_anio: y, p_mes: m }),
+      supabase.schema('produccion').rpc('fn_cuadro_app_mes', { p_finca: finca.id, p_anio: y, p_mes: m }),
     ])
-    let bal = 0; const cat = {}
-    for (const f of (cons || [])) {
-      if (f.tipo === 'balanceado') bal += Number(f.costo) || 0
-      else if (f.tipo === 'insumo') {
-        const c = catIns[f.item_id]
-        if (c && c !== 'NO_APLICA') cat[c] = (cat[c] || 0) + (Number(f.costo) || 0)
-      }
-    }
+    let bal = 0
+    for (const f of (cons || [])) if (f.tipo === 'balanceado') bal += Number(f.costo) || 0
+    const a = ap || {}
+    const nOrNull = v => (v == null ? null : Number(v))
+    const neg = v => (v == null ? null : -Number(v))
     const out = {}
     for (const r of rubros) {
-      if (r.origen === 'balanceado') out[r.id] = bal
-      else if (r.origen === 'diesel') out[r.id] = Number(dsl) || 0
-      else if (r.origen && r.origen.startsWith('insumo:')) { const k = r.origen.slice(7); out[r.id] = cat[k] || 0 }
+      const o = r.origen
+      if (!o) continue
+      let v
+      if (o === 'balanceado') v = bal
+      else if (o === 'diesel') v = nOrNull(a.dsl_compras)
+      else if (o.startsWith('insumo:')) v = a.compras ? Number(a.compras[o.slice(7)] || 0) : null
+      else if (o === 'inv_ini:insumo') v = nOrNull(a.ins_ini)
+      else if (o === 'inv_fin:insumo') v = neg(a.ins_fin)
+      else if (o === 'ajuste:insumo') v = nOrNull(a.ins_ajuste)
+      else if (o === 'inv_ini:diesel') v = nOrNull(a.dsl_ini)
+      else if (o === 'inv_fin:diesel') v = neg(a.dsl_fin)
+      if (v != null) out[r.id] = v
     }
     return out
   }, [finca.id, rubros, catIns])
@@ -115,9 +124,9 @@ export default function CuadroPresupuestal({ finca, fincas, esJefe }) {
         setDedSueldos(cm.deduccion_sueldos ? num2(cm.deduccion_sueldos) : '')
         setDedBenef(cm.deduccion_beneficios ? num2(cm.deduccion_beneficios) : '')
         const { data: vs } = await supabase.schema('produccion').from('cuadro_valor')
-          .select('rubro_id, valor, editado').eq('cuadro_mes_id', cm.id)
+          .select('rubro_id, valor, editado, fuente').eq('cuadro_mes_id', cm.id)
         if (!vivo) return
-        ;(vs || []).forEach(v => { saved[v.rubro_id] = { valor: Number(v.valor), editado: v.editado } })
+        ;(vs || []).forEach(v => { saved[v.rubro_id] = { valor: Number(v.valor), editado: v.editado, fuente: v.fuente } })
       } else {
         setHa(''); setDias(String(diasDelMes(anio, mes))); setDedSueldos(''); setDedBenef('')
       }
@@ -125,7 +134,8 @@ export default function CuadroPresupuestal({ finca, fincas, esJefe }) {
       const nt = {}; const ed = new Set()
       for (const r of rubros) {
         const s = saved[r.id]
-        if (r.origen && s && s.editado) { nt[r.id] = num2(s.valor); ed.add(r.id) }       // override guardado
+        // Lo que contabilidad ya escribió a mano se respeta; la app solo llena lo vacío.
+        if (r.origen && s && (s.editado || (s.fuente === 'manual' && Number(s.valor) !== 0))) { nt[r.id] = num2(s.valor); ed.add(r.id) }
         else if (r.origen && app[r.id] != null) { if (app[r.id]) nt[r.id] = num2(app[r.id]) } // precarga
         else if (s && Number(s.valor)) { nt[r.id] = num2(s.valor) }                        // manual guardado
       }
@@ -288,7 +298,7 @@ export default function CuadroPresupuestal({ finca, fincas, esJefe }) {
         <label style={{ fontSize: '12.5px', color: GRIS, display: 'inline-flex', alignItems: 'center', gap: '7px' }}>Días del mes
           <input value={dias} onChange={e => setDias(e.target.value)} disabled={!esJefe} style={{ ...inp, width: '62px' }} /></label>
         <span style={{ marginLeft: 'auto', display: 'flex', gap: '12px', alignItems: 'center', fontSize: '10.5px', color: GRIS }}>
-          <span><span style={{ display: 'inline-block', width: '8px', height: '8px', borderRadius: '2px', background: '#e8f1fb', border: '1px solid #9fc3e8', verticalAlign: '1px' }} /> App (precargado del consumo del mes)</span>
+          <span><span style={{ display: 'inline-block', width: '8px', height: '8px', borderRadius: '2px', background: '#e8f1fb', border: '1px solid #9fc3e8', verticalAlign: '1px' }} /> App (precargado: compras, inventarios del cierre y consumo del mes)</span>
           <span><span style={{ display: 'inline-block', width: '8px', height: '8px', borderRadius: '2px', background: 'white', border: '1px solid ' + BORDE, verticalAlign: '1px' }} /> Manual</span>
         </span>
       </div>
