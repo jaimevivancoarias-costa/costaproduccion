@@ -315,7 +315,7 @@ export default function Estimacion({ finca, esJefe, nombre }) {
     const ids = lista.map(c => c.id)
     const piscIds = lista.map(c => c.piscina.id)
     if (!ids.length) { setCiclos([]); setSel(''); setCargando(false); return }
-    const [{ data: mu }, { data: al }, { data: bv }, { data: ap }, { data: fr }, { data: pf }, { data: pp }, { data: sp }, { data: apPrev }, { data: prod }, { data: inv }, { data: tran }, { data: par }, { data: pc }] = await Promise.all([
+    const [{ data: mu }, { data: al }, { data: bv }, { data: ap }, { data: fr }, { data: pf }, { data: pp }, { data: sp }, { data: apPrev }, { data: prod }, { data: inv }, { data: tran }, { data: par }, { data: pc }, { data: gtq }] = await Promise.all([
       supabase.schema('produccion').from('muestreo').select('ciclo_id, fecha, peso_gramos').in('ciclo_id', ids).lte('fecha', hasta).order('fecha'),
       supabase.schema('produccion').from('alimentacion').select('ciclo_id, fecha, libras, sin_alimentacion, precio_saco, producto_id').in('ciclo_id', ids).lte('fecha', hasta),
       supabase.schema('produccion').from('biomasa_validada').select('ciclo_id, fuente, valor_lb, fecha_ref, validada_por, validada_en').in('ciclo_id', ids).lte('fecha_ref', hasta).order('validada_en', { ascending: false }),
@@ -330,7 +330,10 @@ export default function Estimacion({ finca, esJefe, nombre }) {
       supabase.schema('produccion').from('vw_pedido_balanceado_pendiente').select('producto_id, pendiente').eq('finca_id', finca.id),
       supabase.schema('produccion').from('parametro').select('clave, valor'),
       supabase.schema('produccion').from('precio_camaron').select('tipo, orden, etiqueta, precio').order('orden'),
+      // Gramaje teórico escrito los domingos (pantalla Gramaje).
+      supabase.schema('produccion').from('gramaje_teorico').select('ciclo_id, fecha, peso_teorico').in('ciclo_id', ids).lte('fecha', hasta).order('fecha'),
     ])
+    const teoDe = {}; (gtq || []).forEach(t => { (teoDe[t.ciclo_id] ||= []).push({ fecha: t.fecha, g: Number(t.peso_teorico) }) })
     const muDe = {}; (mu || []).forEach(m => { (muDe[m.ciclo_id] ||= []).push({ fecha: m.fecha, peso: Number(m.peso_gramos) }) })
     const alDe = {}; (al || []).forEach(r => { if (!r.sin_alimentacion) (alDe[r.ciclo_id] ||= []).push({ fecha: r.fecha, lb: Number(r.libras) || 0 }) })
     const alRawDe = {}; (al || []).forEach(r => { (alRawDe[r.ciclo_id] ||= []).push({ fecha: r.fecha, lb: Number(r.libras) || 0, ayuno: !!r.sin_alimentacion, precio: Number(r.precio_saco) || 0 }) })
@@ -397,6 +400,13 @@ export default function Estimacion({ finca, esJefe, nombre }) {
         larva: Number(c.cantidad_larva) || 0, pl: Number(c.gramaje_precria) || 0.5, siembra,
         gramaje, ultMuestreo: ms.length ? ms[ms.length - 1].fecha : null,
         muestreos: ms.map(m => ({ dia: diasEntre(siembra, m.fecha), g: m.peso, fecha: m.fecha })).filter(p => p.dia >= 0 && p.g > 0),
+        // Teórico del domingo: serie para la curva + el último con su real y diferencia.
+        teoricos: (teoDe[c.id] || []).map(t => ({ dia: diasEntre(siembra, t.fecha), g: t.g, fecha: t.fecha })).filter(p => p.dia >= 0),
+        teoUlt: (() => {
+          const tl = teoDe[c.id] || []; if (!tl.length) return null
+          const t = tl[tl.length - 1]; const real = ms.find(m => m.fecha === t.fecha)
+          return { fecha: t.fecha, g: t.g, real: real ? real.peso : null, dif: real ? real.peso - t.g : null }
+        })(),
         gIni: prev ? prev.peso : 0, diasIni: prev ? diasEntre(siembra, prev.fecha) : 0,
         consumoAcum: als.reduce((t, r) => t + r.lb, 0),
         // Consumo oficial (lb/semana) = promedio PLANO de la ventana elegida (14 por
@@ -1157,11 +1167,12 @@ export default function Estimacion({ finca, esJefe, nombre }) {
                 <div style={{ minWidth: '74px' }}><div style={{ fontSize: '11px', color: GRIS }}>Semanal</div><div style={{ fontSize: '22px', fontWeight: 500, color: NAVY }}>{num1(est.gDiaObs * 7)} <span style={{ fontSize: '11px', color: '#9fb0bf' }}>g/sem</span></div></div>
               </div>
               <div style={{ width: '0.5px', alignSelf: 'stretch', background: BORDE, minHeight: '46px' }} />
-              <div style={{ flex: '0 1 54%', minWidth: '200px' }}><Curva puntos={fila.muestreos || []} gramaje={fila.gramaje} /></div>
+              <div style={{ flex: '0 1 54%', minWidth: '200px' }}><Curva puntos={fila.muestreos || []} gramaje={fila.gramaje} teoricos={fila.teoricos || []} /></div>
             </div>
             <div style={{ display: 'flex', gap: '14px', marginTop: '10px', fontSize: '11px', color: GRIS, flexWrap: 'wrap', alignItems: 'center' }}>
               <span><span style={{ display: 'inline-block', width: '14px', borderTop: '2px solid ' + AZUL, marginRight: '5px', verticalAlign: 'middle' }} />Observado</span>
               <span><span style={{ display: 'inline-block', width: '14px', borderTop: '2px dashed #B4B2A9', marginRight: '5px', verticalAlign: 'middle' }} />Objetivo</span>
+              {(fila.teoricos || []).length > 0 && <span><span style={{ display: 'inline-block', width: '7px', height: '7px', background: '#BA7517', marginRight: '5px', verticalAlign: 'middle' }} />Teórico (domingo)</span>}
               <span style={{ marginLeft: 'auto', color: est.atrasoProyectado <= 0 ? VERDE : AMBAR, fontWeight: 500 }}>
                 {est.atrasoProyectado <= 0 ? `▲ ${num1(Math.abs(est.atrasoProyectado))} días adelantado` : `▼ ${num1(est.atrasoProyectado)} días atrasado`} · Desempeño {pct0(est.desempeno)}
               </span>
@@ -1172,7 +1183,10 @@ export default function Estimacion({ finca, esJefe, nombre }) {
             <div style={{ display: 'flex', gap: '9px', marginTop: '14px' }}>
               {[['Lineal desde siembra', num2(fila.dias > 0 ? fila.gramaje / fila.dias : 0) + ' g/día', NAVY],
                 ['Objetivo', num2(est.gDiaObjetivo) + ' g/día', NAVY],
-                ['Desempeño', pct0(est.desempeno), est.desempeno >= 1 ? VERDE : AMBAR]].map(([l, v, c]) => (
+                ['Desempeño', pct0(est.desempeno), est.desempeno >= 1 ? VERDE : AMBAR],
+                ...(fila.teoUlt ? [[`Teórico ${corta(fila.teoUlt.fecha).slice(0, 5)}`,
+                  num1(fila.teoUlt.g) + ' g' + (fila.teoUlt.dif != null ? ` · ${fila.teoUlt.dif >= 0 ? '+' : ''}${num1(fila.teoUlt.dif)}` : ''),
+                  fila.teoUlt.dif == null ? NAVY : fila.teoUlt.dif >= 0 ? VERDE : ROJO]] : [])].map(([l, v, c]) => (
                   <div key={l} style={{ background: '#f6f9fb', borderRadius: '8px', padding: '8px 11px', flex: 1 }}>
                     <div style={{ fontSize: '10px', color: GRIS }}>{l}</div>
                     <div style={{ fontSize: '15px', fontWeight: 500, color: c }}>{v}</div>
@@ -1722,6 +1736,10 @@ function TableroView({ tablero, pedidoNeto, invCorte, reservaDias, finca, onVer 
                 <div style={{ fontSize: '10.5px', color: GRIS }}>Crecimiento</div>
                 <div style={{ fontSize: '12px' }}>{gs ? <><span style={{ color: gCol }}>+{num1(gs)} g/sem</span> <span style={{ color: '#9fb0bf' }}>·</span> <span style={{ color: gCol }}>{gLbl}</span></> : <span style={{ color: '#c9d3dc' }}>—</span>}</div>
               </div>
+              <div style={{ minWidth: '86px' }}>
+                <div style={{ fontSize: '10.5px', color: GRIS }}>Vs teórico</div>
+                <div style={{ fontSize: '12px' }}><TeoTxt t={r.f.teoUlt} /></div>
+              </div>
               <div style={{ minWidth: '82px' }}>
                 <div style={{ fontSize: '10.5px', color: GRIS }}>Biomasa</div>
                 <div style={{ fontSize: '12px', fontWeight: 500, color: r.bloqueado ? '#c9d3dc' : NAVY }}>{r.bloqueado ? 'Sin validar' : miles(r.biomasaSel) + ' lb'}</div>
@@ -1749,6 +1767,7 @@ function TableroView({ tablero, pedidoNeto, invCorte, reservaDias, finca, onVer 
           <th style={{ ...th, textAlign: 'left', paddingLeft: '14px' }}>Piscina</th>
           <th style={th}>Gramaje</th>
           <th style={th}>Crece</th>
+          <th style={th}>Vs teórico</th>
           <th style={th}>Biomasa</th>
           <th style={th}>Sacos</th>
           <th style={{ ...th, textAlign: 'left', paddingLeft: '10px' }}>Cosecha</th>
@@ -1762,6 +1781,7 @@ function TableroView({ tablero, pedidoNeto, invCorte, reservaDias, finca, onVer 
                 <td style={{ padding: '9px 6px 9px 14px', color: NAVY, fontWeight: 500 }}>{r.f.nombre}</td>
                 <td style={{ padding: '9px 6px', textAlign: 'right', color: GRIS }}>{num1(r.f.gramaje)} g</td>
                 <td style={{ padding: '9px 6px', textAlign: 'right', color: gs ? VERDE : '#c9d3dc' }}>{gs ? '+' + num1(gs) : '—'}</td>
+                <td style={{ padding: '9px 6px', textAlign: 'right' }}><TeoTxt t={r.f.teoUlt} /></td>
                 <td style={{ padding: '9px 6px', textAlign: 'right' }}>{miles(r.biomasaSel)} lb</td>
                 <td style={{ padding: '9px 6px', textAlign: 'right', fontWeight: 500 }}>{r.sacosShow == null ? <span style={{ color: '#c9d3dc' }}>—</span> : r.sacosShow}</td>
                 <td style={{ padding: '9px 10px', textAlign: 'left', color: cCol }}>{cLbl}</td>
@@ -1979,13 +1999,21 @@ function Linea({ k, v, fuerte, color }) {
 }
 // Curva de crecimiento: gramaje observado (muestreos reales) vs curva objetivo (tabla
 // calibrada, diaEq). Misma escala; la distancia entre líneas = atraso/adelanto.
-function Curva({ puntos, gramaje }) {
+// Real vs teórico del último domingo con teórico escrito: "−1,1 g" (rojo/verde).
+function TeoTxt({ t }) {
+  if (!t) return <span style={{ color: '#c9d3dc' }}>—</span>
+  if (t.dif == null) return <span style={{ color: GRIS }} title={`Teórico ${num1(t.g)} g, sin peso ese domingo`}>{num1(t.g)} g</span>
+  return <span title={`Real ${num1(t.real)} g · teórico ${num1(t.g)} g (${corta(t.fecha)})`} style={{ color: t.dif >= 0 ? VERDE : ROJO, fontWeight: 500 }}>{t.dif >= 0 ? '+' : ''}{num1(t.dif)} g</span>
+}
+
+function Curva({ puntos, gramaje, teoricos = [] }) {
   const [hi, setHi] = useState(null)
   const obj = TABLA_CRECIMIENTO.filter(r => r.g <= gramaje * 1.08).map(r => ({ dia: r.diaEq, g: r.g }))
   const obs = [...puntos].sort((a, b) => a.dia - b.dia)
   if (obs.length < 2) return <div style={{ fontSize: '11.5px', color: '#9fb0bf', padding: '18px 0', textAlign: 'center' }}>Aún no hay suficientes muestreos para dibujar la curva.</div>
   const W = 640, H = 118, padL = 6, padR = 10, padT = 10, padB = 8
-  const todos = [...obs, ...obj]
+  const teo = [...teoricos].sort((a, b) => a.dia - b.dia)
+  const todos = [...obs, ...obj, ...teo]
   const maxDia = Math.max(...todos.map(p => p.dia), 1)
   const maxG = Math.max(...todos.map(p => p.g), 1)
   const sx = d => padL + (d / maxDia) * (W - padL - padR)
@@ -2013,6 +2041,8 @@ function Curva({ puntos, gramaje }) {
       <svg viewBox={`0 0 ${W} ${H}`} width="100%" height="120" preserveAspectRatio="none" role="img" aria-label="Curva de crecimiento observado vs objetivo">
         {obj.length > 1 && <path d={linea(obj)} fill="none" stroke="#B4B2A9" strokeWidth="2" strokeDasharray="5 4" vectorEffect="non-scaling-stroke" />}
         {h && <line x1={sx(h.dia)} y1={padT - 2} x2={sx(h.dia)} y2={H - padB} stroke={BORDE} strokeWidth="1" vectorEffect="non-scaling-stroke" />}
+        {teo.length > 1 && <path d={linea(teo)} fill="none" stroke="#BA7517" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />}
+        {teo.map((p, i) => <rect key={'t' + i} x={sx(p.dia) - 3} y={sy(p.g) - 3} width="6" height="6" fill="#BA7517" />)}
         <path d={linea(obs)} fill="none" stroke={AZUL} strokeWidth="2.5" vectorEffect="non-scaling-stroke" />
         {obs.map((p, i) => <circle key={i} cx={sx(p.dia)} cy={sy(p.g)} r={i === hi ? 4.5 : 2.5} fill={AZUL} />)}
         <circle cx={sx(ult.dia)} cy={sy(ult.g)} r="4" fill={AZUL} />
@@ -2027,6 +2057,10 @@ function Curva({ puntos, gramaje }) {
               Objetivo {num1(objG)} g · {h.g >= objG ? '+' : ''}{num1(h.g - objG)} g
             </div>
           )}
+          {(() => { const t = teo.find(x => x.fecha === h.fecha); return t ? (
+            <div style={{ opacity: 0.9, fontSize: '9.5px', marginTop: '1px' }}>
+              Teórico {num1(t.g)} g · {h.g >= t.g ? '+' : ''}{num1(h.g - t.g)} g
+            </div>) : null })()}
         </div>
       )}
     </div>
