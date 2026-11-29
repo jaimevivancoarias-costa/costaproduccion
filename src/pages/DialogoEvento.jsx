@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { supabase } from '../lib/supabase'
 import { hoyISO, num, numDec, miles } from '../lib/fechas'
 
@@ -256,12 +256,16 @@ export default function DialogoEvento({ tipo, ciclo, piscina, inicial, laborator
   const [gramaje, setGramaje] = useState(inicial?.gramaje || '')
   const [lab, setLab] = useState('')
   const [destinos, setDestinos] = useState(inicial?.destinos || [])
-  const [obs, setObs] = useState(inicial?.obs || '')
+  // La mortalidad de una transferencia se guarda en la observación del evento,
+  // pero en pantalla va como nota (no dentro del campo Observación).
+  const MORT_RE = /\s*(·\s*)?Mortalidad en transferencia:[^·]*/
+  const conMortalidad = MORT_RE.test(inicial?.obs || '')
+  const [obs, setObs] = useState((inicial?.obs || '').replace(MORT_RE, '').trim())
   const [enviando, setEnviando] = useState(false)
   const [errorLab, setErrorLab] = useState(null)
   const [dropAbierto, setDropAbierto] = useState(false)   // lista de piscinas destino
-  const [repartirPor, setRepartirPor] = useState('pct')   // 'pct' | 'animales' (piscina→piscina)
-  const [restoMurio, setRestoMurio] = useState(false)       // sobrante: murió y la piscina queda vacía
+  const [repartirPor, setRepartirPor] = useState(conMortalidad ? 'animales' : 'pct')   // 'pct' | 'animales' (piscina→piscina)
+  const [restoMurio, setRestoMurio] = useState(conMortalidad)       // sobrante: murió y la piscina queda vacía
   const [yaTransferido, setYaTransferido] = useState(0)   // animales ya transferidos antes (este ciclo)
 
   // Las libras nunca bloquean el registro. El bodeguero no las sabe el
@@ -295,6 +299,17 @@ export default function DialogoEvento({ tipo, ciclo, piscina, inicial, laborator
     })()
     return () => { vivo = false }
   }, [tipo, esPrecria, ciclo])
+
+  // Editar una transferencia con mortalidad: el % guardado está normalizado
+  // (suma 100). Se vuelve a mostrar el % real sobre la población, para que
+  // aparezca el sobrante con "Murieron" marcado.
+  const recalculado = useRef(false)
+  useEffect(() => {
+    if (!conMortalidad || recalculado.current || !(poblacion > 0)) return
+    recalculado.current = true
+    setDestinos(ds => ds.map(d => num(d.cantidad) > 0
+      ? { ...d, porcentaje: String(Math.round(num(d.cantidad) / poblacion * 1000) / 10) } : d))
+  }, [conMortalidad, poblacion])
 
   // Totales (ambos campos se mantienen en sync en setPct/setCant).
   const sumaPct = destinos.reduce((t, d) => t + (numDec(d.porcentaje) || 0), 0)
@@ -385,7 +400,7 @@ export default function DialogoEvento({ tipo, ciclo, piscina, inicial, laborator
     const murio = haySobrante && restoMurio
     const cerrarOrigen = esPrecria || remanentePct <= 0.01 || murio
     const obsFinal = murio
-      ? [obs, `Mortalidad en transferencia: ${poblacion > 0 ? miles(remanente) + ' animales, ' : ''}${remanentePct}%`].filter(Boolean).join(' · ')
+      ? [obs, `Mortalidad en transferencia: ${poblacion > 0 ? miles(remanente) + ' animales, ' : ''}${String(remanentePct).replace('.', ',')}%`].filter(Boolean).join(' · ')
       : obs
     await onGuardar({
       fecha, laboratorioId: lab || null, larva: num(larva), gramaje: numDec(gramaje),
@@ -650,6 +665,10 @@ export default function DialogoEvento({ tipo, ciclo, piscina, inicial, laborator
                         ? <>Sobrevivencia <b>{Math.round(sumaPct * 10) / 10}%</b> · {objetivo?.nombre} queda vacía y el costo pasa completo: {destinos.map(d => `${destinosPosibles.find(p => p.id === d.piscinaId)?.nombre || ''} ${Math.round(numDec(d.porcentaje) / sumaPct * 1000) / 10}%`).join(' · ')}</>
                         : <>Se quedan en {objetivo?.nombre}: {remanentePct}%{poblacion > 0 ? ` · ${miles(remanente)} animales` : ''}. El ciclo sigue abierto.</>}
                     </div>
+                    {restoMurio && (
+                      <div style={{ fontSize: '12px', color: '#854F0B', marginTop: '6px' }}>
+                        Nota: Mortalidad en transferencia: {poblacion > 0 ? `${miles(remanente)} animales, ` : ''}{String(remanentePct).replace('.', ',')}%
+                      </div>)}
                   </div>
                 ) : destinos.length > 0 && transfOk ? (
                   <div style={{ fontSize: '12px', borderRadius: '9px', padding: '7px 10px', marginTop: '4px', background: '#E1F5EE', color: '#0F6E56' }}>
