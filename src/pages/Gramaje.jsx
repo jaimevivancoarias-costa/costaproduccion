@@ -391,10 +391,15 @@ export default function Gramaje({ finca, esJefe, soloLectura, lunes, setLunes })
     const isp2 = prom(incs.slice(-2))   // ISP 2 sem = promedio de los 2 últimos
     const ultSem = incs.length ? incs[incs.length - 1] : null   // crecimiento de la última semana
     // Crec. diario = (peso último − gramaje de precría/transferencia) / días de engorde.
-    const pesoUlt = n ? sem[n - 1].peso : null
-    const todos = serie[f.cicloId] || []
-    const base = f.gramajeEntrada != null ? f.gramajeEntrada : (todos.length ? todos[0].peso : (n ? sem[0].peso : null))
-    const diario = (pesoUlt != null && base != null && dEng > 0) ? (pesoUlt - base) / dEng : null
+    // Último peso medido (miércoles o domingo, incluye lo escrito sin guardar)
+    // y los días en la piscina HASTA esa medición.
+    const todos = [...(serie[f.cicloId] || [])]
+    muestreos.forEach(fe => { const v = numDec(valores[`${f.piscinaId}|${fe}`]); if (v != null && !todos.some(m => m.fecha === fe)) todos.push({ fecha: fe, peso: v }) })
+    todos.sort((a, b) => (a.fecha < b.fecha ? -1 : 1))
+    const ult = todos.length ? todos[todos.length - 1] : null
+    const base = f.gramajeEntrada != null ? f.gramajeEntrada : (todos.length > 1 ? todos[0].peso : null)
+    const dHasta = ult && f.fechaOcupacion ? Math.round((new Date(ult.fecha + 'T12:00:00') - new Date(f.fechaOcupacion + 'T12:00:00')) / 86400000) : null
+    const diario = (ult && base != null && dHasta > 0) ? (ult.peso - base) / dHasta : null
     crecPorPisc[f.piscinaId] = { dias: dEng, isp, isp2, ultSem, diario, joven: dEng < JOVEN_DIAS }
   })
   // El semáforo y el orden usan el ISP 2 sem (lo más reciente).
