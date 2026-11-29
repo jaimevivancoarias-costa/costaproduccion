@@ -1190,7 +1190,7 @@ export default function Estimacion({ finca, esJefe, nombre }) {
               <BarrasSemana puntos={fila.muestreos || []} />
             </div>
             <div style={{ display: 'flex', gap: '9px', marginTop: '14px' }}>
-              {[['Lineal desde siembra', num2(fila.dias > 0 ? fila.gramaje / fila.dias : 0) + ' g/día', NAVY],
+              {[['Lineal desde la entrada', num2(fila.dias > 0 ? Math.max(0, fila.gramaje - (fila.pl || 0)) / fila.dias : 0) + ' g/día', NAVY],
                 ['Objetivo', num2(est.gDiaObjetivo) + ' g/día', NAVY],
                 ['Desempeño', pct0(est.desempeno), est.desempeno >= 1 ? VERDE : AMBAR],
                 ...(fila.teoUlt ? [[`Teórico ${corta(fila.teoUlt.fecha).slice(0, 5)}`,
