@@ -261,6 +261,7 @@ export default function DialogoEvento({ tipo, ciclo, piscina, inicial, laborator
   const [errorLab, setErrorLab] = useState(null)
   const [dropAbierto, setDropAbierto] = useState(false)   // lista de piscinas destino
   const [repartirPor, setRepartirPor] = useState('pct')   // 'pct' | 'animales' (piscina→piscina)
+  const [restoMurio, setRestoMurio] = useState(false)       // sobrante: murió y la piscina queda vacía
   const [yaTransferido, setYaTransferido] = useState(0)   // animales ya transferidos antes (este ciclo)
 
   // Las libras nunca bloquean el registro. El bodeguero no las sabe el
@@ -307,6 +308,7 @@ export default function DialogoEvento({ tipo, ciclo, piscina, inicial, laborator
     ? cantOk
     : (destinos.length > 0 && !seExcede &&
        destinos.every(d => (repartirPor === 'pct' ? numDec(d.porcentaje) : num(d.cantidad)) > 0))
+  const haySobrante = !esPrecria && destinos.length > 0 && !seExcede && sumaPct > 0 && remanentePct > 0.01
   const sobrevivencia = esPrecria && larvasSembradas > 0 ? (totalCant / larvasSembradas) * 100 : null
   // Precría: se escribe el NÚMERO de animales. Si sale una sobrevivencia
   // absurda (<5%), casi seguro escribieron el % (Oceanazul 22/11: 65 y 35
@@ -340,7 +342,7 @@ export default function DialogoEvento({ tipo, ciclo, piscina, inicial, laborator
   const gramajeOk = numDec(gramaje) > 0
   const listo = fecha && (
     tipo === 'transferencia'
-      ? (transfOk && gramajeOk && !sobrevMuyBaja)
+      ? (transfOk && gramajeOk && !sobrevMuyBaja && num(libras) > 0)
       : tipo === 'siembra' && esPrecria ? gramajeOk
       : true
   )
@@ -373,12 +375,21 @@ export default function DialogoEvento({ tipo, ciclo, piscina, inicial, laborator
     const dest = esPrecria
       ? destinos.map(d => ({ piscinaId: d.piscinaId, cantidad: num(d.cantidad),
                              porcentaje: totalCant > 0 ? (num(d.cantidad) / totalCant) * 100 : 0 }))
-      : destinos.map(d => ({ piscinaId: d.piscinaId, porcentaje: numDec(d.porcentaje) || 0,
+      : destinos.map(d => ({ piscinaId: d.piscinaId,
+                             // Si el sobrante murió, el costo pasa COMPLETO a los
+                             // destinos (opción A, igual que la precría): % normalizado.
+                             porcentaje: (haySobrante && restoMurio && sumaPct > 0)
+                               ? (numDec(d.porcentaje) || 0) / sumaPct * 100
+                               : numDec(d.porcentaje) || 0,
                              cantidad: num(d.cantidad) || null }))
-    const cerrarOrigen = esPrecria || remanentePct <= 0.01
+    const murio = haySobrante && restoMurio
+    const cerrarOrigen = esPrecria || remanentePct <= 0.01 || murio
+    const obsFinal = murio
+      ? [obs, `Mortalidad en transferencia: ${poblacion > 0 ? miles(remanente) + ' animales, ' : ''}${remanentePct}%`].filter(Boolean).join(' · ')
+      : obs
     await onGuardar({
       fecha, laboratorioId: lab || null, larva: num(larva), gramaje: numDec(gramaje),
-      libras: num(libras), destinos: dest, observacion: obs, cerrarOrigen,
+      libras: num(libras), destinos: dest, observacion: obsFinal, cerrarOrigen,
     })
     setEnviando(false)
   }
@@ -390,18 +401,23 @@ export default function DialogoEvento({ tipo, ciclo, piscina, inicial, laborator
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(2,40,71,.4)', display: 'flex',
                   alignItems: 'center', justifyContent: 'center', padding: '1rem', zIndex: 60 }}>
       <div style={{ background: 'white', borderRadius: '14px', padding: '22px', width: '100%',
-                    maxWidth: '440px', maxHeight: '90vh', overflowY: 'auto' }}>
+                    maxWidth: tipo === 'transferencia' ? '780px' : '440px', maxHeight: '92vh', overflowY: 'auto' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>
           <span style={{ fontSize: '11px', fontWeight: 500, padding: '3px 10px', borderRadius: '20px',
                          background: t.fondo, color: t.color }}>{t.nombre}</span>
           <span style={{ fontSize: '17px', fontWeight: 500 }}>{objetivo?.nombre}</span>
+          {tipo === 'transferencia' && (esPrecria ? larvasSembradas : poblacion) > 0 && (
+            <span style={{ fontSize: '13px', color: GRIS }}>
+              · Población <b style={{ color: NAVY, fontWeight: 500 }}>{miles(esPrecria ? larvasSembradas : poblacion)}</b></span>)}
         </div>
         <p style={{ margin: '0 0 16px', fontSize: '13px', color: GRIS }}>{ayuda(tipo)}</p>
 
-        <Campo label="Fecha">
-          <input type="date" value={fecha} max={hoyISO()} min={minima || undefined}
-                 onChange={e => setFecha(e.target.value)} style={entrada} />
-        </Campo>
+        {tipo !== 'transferencia' && (
+          <Campo label="Fecha">
+            <input type="date" value={fecha} max={hoyISO()} min={minima || undefined}
+                   onChange={e => setFecha(e.target.value)} style={entrada} />
+          </Campo>
+        )}
 
         {tipo === 'siembra' && (
           <>
@@ -454,7 +470,25 @@ export default function DialogoEvento({ tipo, ciclo, piscina, inicial, laborator
         )}
 
         {tipo === 'transferencia' && (
-          <>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0 20px' }}>
+            <div style={{ flex: '1 1 190px', maxWidth: '100%' }}>
+              <Campo label="Fecha">
+                <input type="date" value={fecha} max={hoyISO()} min={minima || undefined}
+                       onChange={e => setFecha(e.target.value)} style={entrada} />
+              </Campo>
+              <Campo label="Gramaje (g) *">
+                <input inputMode="decimal" value={gramaje} placeholder="Obligatorio"
+                       onChange={e => setGramaje(e.target.value)} style={entrada} />
+              </Campo>
+              <Campo label="Libras transferidas *">
+                <input inputMode="numeric" value={libras} placeholder="Obligatorio"
+                       onChange={e => setLibras(e.target.value)} style={entrada} />
+              </Campo>
+              <Campo label="Observación">
+                <input value={obs} placeholder="Opcional" onChange={e => setObs(e.target.value)} style={entrada} />
+              </Campo>
+            </div>
+            <div style={{ flex: '2 1 320px', minWidth: 0 }}>
             <Campo label="Transferido a">
               {!destinosPosibles?.length ? (
                 <div style={{ fontSize: '13px', color: GRIS }}>No hay otras piscinas disponibles.</div>
@@ -559,14 +593,10 @@ export default function DialogoEvento({ tipo, ciclo, piscina, inicial, laborator
                     )
                   })}
                 </div>
-                {poblacion > 0
-                  ? <div style={{ fontSize: '12px', color: GRIS, marginBottom: '8px' }}>
-                      Población actual: <b style={{ color: NAVY, fontWeight: 500 }}>{miles(poblacion)}</b> animales
-                      {yaTransferido > 0 && <span> (ya transferido antes: {miles(yaTransferido)})</span>}
-                    </div>
-                  : <div style={{ fontSize: '12px', color: '#BA7517', marginBottom: '8px' }}>
-                      Esta piscina no tiene población registrada; reparte por %.
-                    </div>}
+                {poblacion <= 0 && (
+                  <div style={{ fontSize: '12px', color: '#BA7517', marginBottom: '8px' }}>
+                    Esta piscina no tiene población registrada; reparte por %.
+                  </div>)}
                 {destinos.map(d => {
                   const nombre = destinosPosibles.find(p => p.id === d.piscinaId)?.nombre || ''
                   return (
@@ -593,63 +623,51 @@ export default function DialogoEvento({ tipo, ciclo, piscina, inicial, laborator
                     </div>
                   )
                 })}
-                {/* Lo que se queda en el origen (ya no obliga al 100%). */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '4px',
-                              padding: '8px 11px', borderRadius: '9px',
-                              background: seExcede ? '#FDECEA' : '#E1F5EE' }}>
-                  <span style={{ flex: 1, fontSize: '13px', fontWeight: 600, color: seExcede ? '#A32D2D' : '#0F6E56' }}>
-                    Se queda en {objetivo?.nombre}</span>
-                  <span style={{ fontSize: '13px', fontWeight: 700, color: seExcede ? '#A32D2D' : '#0F6E56' }}>
-                    {seExcede ? 'Te pasaste'
-                      : `${remanentePct}%${poblacion > 0 ? ` · ${miles(remanente)} anim.` : ''}`}</span>
-                </div>
-                {seExcede && (
-                  <div style={{ fontSize: '12px', color: '#A32D2D', marginTop: '6px' }}>
-                    {poblacion > 0
+                {seExcede ? (
+                  <div style={{ fontSize: '12px', color: '#A32D2D', background: '#FDECEA', borderRadius: '9px', padding: '8px 11px', marginTop: '4px' }}>
+                    <b>Te pasaste.</b> {poblacion > 0
                       ? `Repartiste ${miles(totalCant)} y solo hay ${miles(poblacion)}. Ajusta.`
                       : `Sumaste ${sumaPct}%. No puede pasar de 100%.`}
                   </div>
-                )}
-              </Campo>
-            )}
-
-            {destinos.length > 0 && (
-              <Campo label="Gramaje de transferencia (g)">
-                <input inputMode="decimal" value={gramaje} placeholder="Obligatorio"
-                       onChange={e => setGramaje(e.target.value)} style={entrada} />
-                <div style={{ fontSize: '12px', color: GRIS, marginTop: '5px' }}>
-                  El tamaño (gramaje) del camarón al momento de pasarlo. Es obligatorio.
-                </div>
-              </Campo>
-            )}
-
-            <Campo label="Libras transferidas">
-              <input inputMode="numeric" value={libras} placeholder="Opcional"
-                     onChange={e => setLibras(e.target.value)} style={entrada} />
-            </Campo>
-
-            {!esPrecria && destinos.length > 0 && transfOk && (
-              <div style={{ background: '#E1F5EE', border: '1px solid #bfe6d2', borderRadius: '10px',
-                            padding: '9px 12px', marginBottom: '12px' }}>
-                <div style={{ fontSize: '10px', fontWeight: 700, letterSpacing: '.05em', textTransform: 'uppercase',
-                              color: '#0F6E56', marginBottom: '5px' }}>Al registrar</div>
-                {destinos.map(d => {
-                  const nombre = destinosPosibles.find(p => p.id === d.piscinaId)?.nombre || ''
-                  return (
-                    <div key={d.piscinaId} style={{ fontSize: '12.5px', color: '#20604f', lineHeight: 1.7 }}>
-                      Se transfiere el <b style={{ color: '#0F6E56' }}>{numDec(d.porcentaje)}%</b> de {objetivo?.nombre} a <b style={{ color: '#0F6E56' }}>{nombre}</b>
-                      {d.cantidad ? ` · ${miles(num(d.cantidad))}` : ''}
+                ) : haySobrante ? (
+                  <div style={{ marginTop: '6px' }}>
+                    <div style={{ fontSize: '12.5px', color: GRIS, marginBottom: '6px' }}>
+                      Sobran <b style={{ color: NAVY, fontWeight: 600 }}>{poblacion > 0 ? miles(remanente) + ' ' : ''}</b>({remanentePct}%). ¿Qué pasó con ellos?</div>
+                    <div style={{ display: 'flex', gap: '6px' }}>
+                      {[[false, 'Se quedan', 'el ciclo sigue'], [true, 'Murieron', 'piscina vacía']].map(([v, t1, t2]) => (
+                        <button key={t1} type="button" onClick={() => setRestoMurio(v)} style={{
+                          flex: 1, textAlign: 'left', fontFamily: 'inherit', cursor: 'pointer', padding: '7px 10px', borderRadius: '9px',
+                          border: restoMurio === v ? '1.5px solid ' + AZUL : '0.5px solid ' + BORDE,
+                          background: restoMurio === v ? '#E6F1FB' : 'white' }}>
+                          <div style={{ fontSize: '13px', fontWeight: 600, color: restoMurio === v ? AZUL : NAVY }}>{t1}</div>
+                          <div style={{ fontSize: '11.5px', color: GRIS }}>{t2}</div>
+                        </button>
+                      ))}
                     </div>
-                  )
-                })}
-              </div>
+                    <div style={{ fontSize: '12px', borderRadius: '9px', padding: '7px 10px', marginTop: '7px',
+                                  background: restoMurio ? '#FAEEDA' : '#E1F5EE', color: restoMurio ? '#854F0B' : '#0F6E56' }}>
+                      {restoMurio
+                        ? <>Sobrevivencia <b>{Math.round(sumaPct * 10) / 10}%</b> · {objetivo?.nombre} queda vacía y el costo pasa completo: {destinos.map(d => `${destinosPosibles.find(p => p.id === d.piscinaId)?.nombre || ''} ${Math.round(numDec(d.porcentaje) / sumaPct * 1000) / 10}%`).join(' · ')}</>
+                        : <>Se quedan en {objetivo?.nombre}: {remanentePct}%{poblacion > 0 ? ` · ${miles(remanente)} animales` : ''}. El ciclo sigue abierto.</>}
+                    </div>
+                  </div>
+                ) : destinos.length > 0 && transfOk ? (
+                  <div style={{ fontSize: '12px', borderRadius: '9px', padding: '7px 10px', marginTop: '4px', background: '#E1F5EE', color: '#0F6E56' }}>
+                    Se transfiere todo · {objetivo?.nombre} queda vacía.
+                  </div>
+                ) : null}
+              </Campo>
             )}
-          </>
+
+            </div>
+          </div>
         )}
 
-        <Campo label="Observación">
-          <input value={obs} placeholder="Opcional" onChange={e => setObs(e.target.value)} style={entrada} />
-        </Campo>
+        {tipo !== 'transferencia' && (
+          <Campo label="Observación">
+            <input value={obs} placeholder="Opcional" onChange={e => setObs(e.target.value)} style={entrada} />
+          </Campo>
+        )}
 
         <div style={{ display: 'flex', gap: '9px', justifyContent: 'flex-end', marginTop: '16px' }}>
           <button onClick={onCancelar} style={{ ...boton, background: 'white', color: NAVY }}>Cancelar</button>
