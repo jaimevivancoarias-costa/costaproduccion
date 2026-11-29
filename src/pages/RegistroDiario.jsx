@@ -72,13 +72,9 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
   const [eventos, setEventos] = useState({})     // clave piscinaId -> evento de la semana
   const [laboratorios, setLaboratorios] = useState([])
   const [dialogo, setDialogo] = useState(null)   // { tipo, fila }
-  const [verIndicadores, setVerIndicadores] = useState(false)
   const [verSacos, setVerSacos] = useState(false)   // mostrar los sacos debajo de las libras en la cuadrícula (por defecto ocultos)
   const [diaResumen, setDiaResumen] = useState(null) // null = toda la semana; si no, una fecha (filtro del consumo)
   const [lps, setLps] = useState(LIBRAS_POR_SACO)   // libras por saco de ESTA finca (Marexport 55.1156, resto 55)
-  const [acumulado, setAcumulado] = useState({})   // cicloId -> libras desde la siembra
-  const [raleado, setRaleado] = useState({})       // cicloId -> libras raleadas
-  const [pesos, setPesos] = useState({})           // piscinaId -> { mie, dom }
   const [editSiembra, setEditSiembra] = useState(null)  // piscinaId en edicion de larva/gramaje
   const [abierta, setAbierta] = useState(null)          // piscinaId con detalle del ciclo abierto
   const [salidaPorCiclo, setSalidaPorCiclo] = useState({})  // ciclo_id -> { total, nombres[] } transferido a otras
@@ -294,7 +290,6 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
       } else { setSolReapertura([]) }
 
       const ids = lista.map(p => p.piscinaId)
-      const ciclosIds = lista.filter(x => x.cicloId).map(x => x.cicloId)
 
       // Segunda tanda: todo lo que necesitaba saber las piscinas. El
       // acumulado del ciclo se pide sumado por la base. Antes se traian
@@ -303,9 +298,6 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
       // piscina, en cada carga, solo para mostrar un total.
       const [
         { data: evs1 },
-        { data: acums },
-        { data: rals },
-        { data: ms },
         { data: alim, error: eAlim },
         { data: saldosB },
       ] = await Promise.all([
@@ -313,16 +305,6 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
           .select('id, tipo, fecha, libras, piscina_origen_id, ciclo_id')
           .in('piscina_origen_id', ids).gte('fecha', lunes).lte('fecha', domingo)
           .order('fecha')
-          : Promise.resolve({ data: [] }),
-        ciclosIds.length ? supabase.schema('produccion')
-          .rpc('fn_acumulado_ciclos', { p_ciclos: ciclosIds, p_hasta: domingo })
-          : Promise.resolve({ data: [] }),
-        ciclosIds.length ? supabase.schema('produccion').from('evento')
-          .select('ciclo_id, libras').in('ciclo_id', ciclosIds).eq('tipo', 'raleo')
-          : Promise.resolve({ data: [] }),
-        ids.length ? supabase.schema('produccion').from('muestreo')
-          .select('piscina_id, fecha, peso_gramos').in('piscina_id', ids)
-          .gte('fecha', lunes).lte('fecha', domingo)
           : Promise.resolve({ data: [] }),
         ids.length ? supabase.schema('produccion').from('alimentacion')
           .select('id, piscina_id, fecha, producto_id, libras, sin_alimentacion')
@@ -346,15 +328,6 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
       ;(evs1 || []).forEach(x => { (evs[x.piscina_origen_id] = evs[x.piscina_origen_id] || []).push(x) })
       setEventos(evs)
 
-      const acum = {}, ral = {}, pes = {}
-      ;(acums || []).forEach(r => { acum[r.ciclo_id] = Number(r.libras) })
-      ;(rals || []).forEach(r => { ral[r.ciclo_id] = (ral[r.ciclo_id] || 0) + Number(r.libras || 0) })
-      ;(ms || []).forEach(m => {
-        const d = new Date(m.fecha + 'T12:00:00').getDay()
-        pes[m.piscina_id] = { ...(pes[m.piscina_id] || {}),
-                              [d === 3 ? 'mie' : 'dom']: Number(m.peso_gramos) }
-      })
-      setAcumulado(acum); setRaleado(ral); setPesos(pes)
 
       // Se agrupan TODAS las filas por piscina|fecha primero, y _ids junta
       // cada id de la base para esa celda. Así, si por una inconsistencia
@@ -991,9 +964,8 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
 
   const COLS_BASE = '230px 150px'
   const COLS_DIAS = 'repeat(7, minmax(132px, 1fr)) 104px'
-  const COLS_IND = verIndicadores ? ' 104px 96px 104px 96px 92px 92px 92px 116px 104px' : ''
-  const COLS = `${COLS_BASE} ${COLS_DIAS}${COLS_IND}`
-  const ANCHO = verIndicadores ? '1910px' : '1240px'
+  const COLS = `${COLS_BASE} ${COLS_DIAS}`
+  const ANCHO = '1240px'
   // Resumen del estado de la piscina para la etiqueta colapsada.
   const estadoResumen = p => {
     if (!p.cicloId || p.cosechadaEstaSemana) return { txt: 'Vacía', bg: '#e7f4ef', color: '#0F6E56' }
@@ -1076,13 +1048,6 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
         <span style={{ ...chip, background: '#E6F1FB', borderColor: '#9cc4e8', color: AZUL, fontWeight: 500 }}>
           Alimentación
         </span>
-        <button onClick={() => setVerIndicadores(v => !v)} style={{
-          ...chip, cursor: 'pointer', fontFamily: 'inherit',
-          background: verIndicadores ? '#E6F1FB' : 'white',
-          borderColor: verIndicadores ? '#9cc4e8' : BORDE,
-          color: verIndicadores ? AZUL : GRIS,
-          fontWeight: verIndicadores ? 500 : 400,
-        }}>Indicadores</button>
         <button onClick={() => setVerSacos(v => !v)} style={{
           ...chip, cursor: 'pointer', fontFamily: 'inherit',
           background: verSacos ? '#E6F1FB' : 'white',
@@ -1162,19 +1127,6 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
                     )
                   })}
                   <Th>Total semana</Th>
-                  {verIndicadores && (
-                    <>
-                      <Th>A la fecha</Th>
-                      <Th>Libras raleadas</Th>
-                      <Th>Consumo prom. semanal</Th>
-                      <Th>Libras por ha día</Th>
-                      <Th>Gramaje precría</Th>
-                      <Th>Peso miércoles</Th>
-                      <Th>Peso domingo</Th>
-                      <Th>Larva sembrada</Th>
-                      <Th>Densidad por ha</Th>
-                    </>
-                  )}
                 </div>
 
                 {visibles.map((p, i) => (
@@ -1240,25 +1192,6 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
                         <div style={{ fontSize: '11px', color: GRIS }}>{(totalPiscina(p) / lps).toFixed(1)} sacos</div>
                       </>
                     ) : ''}</Td>
-                    {verIndicadores && (() => {
-                      const t = totalPiscina(p)
-                      const g = pesos[p.piscinaId] || {}
-                      return (
-                        <>
-                          <Td><span style={{ color: GRIS }}>{p.cicloId ? miles(acumulado[p.cicloId] || 0) : ''}</span></Td>
-                          <Td><span style={{ color: GRIS }}>{raleado[p.cicloId] ? miles(raleado[p.cicloId]) : ''}</span></Td>
-                          <Td><span style={{ color: GRIS }}>{t ? miles(t / 7) : ''}</span></Td>
-                          <Td><span style={{ color: GRIS }}>{t && p.hectareas ? (t / p.hectareas / 7).toFixed(1) : ''}</span></Td>
-                          <Td><span style={{ color: GRIS }}>{p.gramajePrecria ?? ''}</span></Td>
-                          <Td><span style={{ color: GRIS }}>{g.mie ?? ''}</span></Td>
-                          <Td><span style={{ color: GRIS }}>{g.dom ?? ''}</span></Td>
-                          <Td><span style={{ color: GRIS }}>{p.larva ? miles(p.larva) : ''}</span></Td>
-                          <Td><span style={{ color: GRIS }}>
-                            {p.larva && p.hectareas ? miles(p.larva / p.hectareas) : ''}
-                          </span></Td>
-                        </>
-                      )
-                    })()}
                   </div>
                   {abierta === p.piscinaId && (
                     <div style={{ background: '#f8fafc', borderBottom: '0.5px solid #f1f6f9', padding: '16px 22px 18px 44px' }}>
@@ -1375,7 +1308,6 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
                     <span style={{ fontWeight: 500, fontSize: '16px' }}>{miles(totalSemana)}</span>
                     <div style={{ fontSize: '11px', color: GRIS }}>{(totalSemana / lps).toFixed(1)} sacos</div>
                   </Td>
-                  {verIndicadores && Array.from({ length: 9 }, (_, k) => <Td key={k} fondo="#fafcfd" />)}
                 </div>
               </div>
             </div>

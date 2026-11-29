@@ -511,9 +511,6 @@ export default function RegistroInsumos({ finca, esJefe, soloLectura, lunes, set
       )}
 
 
-      <div style={{ fontSize: '12px', color: GRIS, marginBottom: '10px' }}>
-        Una piscina puede recibir varios insumos el mismo día. Que un día quede vacío es normal.
-      </div>
 
       <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '18px', flexWrap: 'wrap' }}>
         <span style={{ fontSize: '12px', color: GRIS }}>Ver:</span>
