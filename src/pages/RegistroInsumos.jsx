@@ -464,7 +464,7 @@ export default function RegistroInsumos({ finca, esJefe, soloLectura, lunes, set
     if (linea) setSaldoIns(s => ({ ...s, [linea.insumoId]: (s[linea.insumoId] || 0) + numDec(linea.cantidad) / (factorIns[linea.insumoId] || 1) }))
   }
 
-  const COLS = `180px repeat(7, minmax(150px, 1fr)) 130px`
+  const COLS = `170px repeat(7, minmax(128px, 1fr)) 120px`
 
   return (
     <div style={{ fontFamily: 'Inter, system-ui, sans-serif', color: NAVY, padding: '1.4rem 1.4rem 4rem', background: '#eef2f6', minHeight: '100%' }}>
@@ -542,7 +542,7 @@ export default function RegistroInsumos({ finca, esJefe, soloLectura, lunes, set
         </div>
       ) : (
         <div style={{ overflowX: 'auto', border: '0.5px solid ' + BORDE, borderRadius: '12px', background: 'white', boxShadow: '0 1px 4px rgba(2,40,71,.07)' }}>
-          <div style={{ minWidth: '1360px' }}>
+          <div style={{ minWidth: '1186px' }}>
             {/* Encabezado */}
             <div style={{ display: 'grid', gridTemplateColumns: COLS, borderBottom: '0.5px solid ' + BORDE,
                           background: '#f6f9fb', position: 'sticky', top: 0 }}>
