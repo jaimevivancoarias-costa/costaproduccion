@@ -40,7 +40,8 @@ const ROJO = '#A32D2D'
 const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
                'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
 
-export default function Presupuesto({ finca, fincas, esJefe, onIrReporte }) {
+export default function Presupuesto({ finca, fincas, esJefe, puedeEditar = false, onIrReporte }) {
+  // esJefe = jefe o contadora (ven $). puedeEditar = solo el JEFE fija/cambia presupuestos.
   const hoy = hoyISO()
   const activas = (fincas || [finca])
   const [anio, setAnio] = useState(Number(hoy.slice(0, 4)))
@@ -186,12 +187,12 @@ export default function Presupuesto({ finca, fincas, esJefe, onIrReporte }) {
         <select value={anio} onChange={e => setAnio(Number(e.target.value))} style={sel}>
           {[anio - 1, anio, anio + 1].map(a => <option key={a} value={a}>{a}</option>)}
         </select>
-        {esJefe && !editando && (
+        {puedeEditar && !editando && (
           <button onClick={() => setEditando(true)} style={boton}>
             {monto ? 'Cambiar presupuesto' : 'Fijar presupuesto'}
           </button>
         )}
-        {esJefe && !bulk && (
+        {puedeEditar && !bulk && (
           <button onClick={() => setBulk({ monto: '', fincas: activas.map(f => f.id), meses: [mes] })}
             style={{ ...boton, background: NAVY, color: 'white', borderColor: NAVY, marginLeft: 'auto' }}>
             Fijar fincas y meses
@@ -283,7 +284,7 @@ export default function Presupuesto({ finca, fincas, esJefe, onIrReporte }) {
           <div style={{ padding: '30px 24px', textAlign: 'center', fontSize: '13px', color: GRIS,
                         maxWidth: '460px', margin: '0 auto', lineHeight: 1.6 }}>
             No hay presupuesto fijado para {MESES[mes - 1]} de {anio}.
-            {esJefe ? ' Fíjalo con el botón de arriba.' : ' Pídele a tu jefe que lo fije.'}
+            {puedeEditar ? ' Fíjalo con el botón de arriba.' : ' Pídele a tu jefe que lo fije.'}
           </div>
         </Caja>
       ) : (

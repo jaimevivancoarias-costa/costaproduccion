@@ -465,9 +465,9 @@ export default function App() {
                 {String(finca.nombre).toUpperCase()}. Se renueva cada mes: arranca de cero el día 1.
               </p>
               {pptoTab === 'diesel' ? (
-                <PresupuestoDiesel key={finca.id} finca={finca} fincas={fincas} esJefe={esJefe} />
+                <PresupuestoDiesel key={finca.id} finca={finca} fincas={fincas} esJefe={esJefe} puedeEditar={esJefeGlobal} />
               ) : (
-                <Presupuesto key={finca.id} finca={finca} fincas={fincas} esJefe={esJefe}
+                <Presupuesto key={finca.id} finca={finca} fincas={fincas} esJefe={esJefe} puedeEditar={esJefeGlobal}
                   onIrReporte={id => {
                     setFincaId(id); setVerInsumos(true); irModulo('reportes')
                     const f = fincas.find(x => x.id === id); if (f && f.zona) setZona(f.zona)

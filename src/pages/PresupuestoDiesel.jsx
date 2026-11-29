@@ -18,7 +18,8 @@ const ROJO = '#A32D2D'
 const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
                'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
 
-export default function PresupuestoDiesel({ finca, fincas, esJefe }) {
+export default function PresupuestoDiesel({ finca, fincas, esJefe, puedeEditar = false }) {
+  // esJefe = jefe o contadora (ven $). puedeEditar = solo el JEFE fija/cambia presupuestos.
   const hoy = hoyISO()
   const activas = (fincas || [finca])
   const [anio, setAnio] = useState(Number(hoy.slice(0, 4)))
@@ -279,7 +280,7 @@ export default function PresupuestoDiesel({ finca, fincas, esJefe }) {
         <select value={anio} onChange={e => setAnio(Number(e.target.value))} style={sel}>
           {[anio - 1, anio, anio + 1].map(a => <option key={a} value={a}>{a}</option>)}
         </select>
-        {esJefe && !bulk && (
+        {puedeEditar && !bulk && (
           <button onClick={() => setBulk({ modo: 'gal', valores: {}, fincas: activas.map(f => f.id), meses: [mes] })}
             style={{ ...boton, background: NAVY, color: 'white', borderColor: NAVY, marginLeft: 'auto' }}>
             Fijar fincas y meses
@@ -379,7 +380,7 @@ export default function PresupuestoDiesel({ finca, fincas, esJefe }) {
                       border: c.oscura ? 'none' : '0.5px solid ' + BORDE, padding: '16px 18px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '10px' }}>
                   <span style={{ fontSize: '14px', fontWeight: 500, color: c.oscura ? 'white' : NAVY }}>{c.nombre}</span>
-                  {esJefe && !enEdit && !c.global && (
+                  {puedeEditar && !enEdit && !c.global && (
                     <button onClick={() => {
                       const pr = precios[c.clave]
                       const gb = pptoGal[c.clave]
@@ -449,7 +450,7 @@ export default function PresupuestoDiesel({ finca, fincas, esJefe }) {
                   </div>
                 ) : !hayPpto ? (
                   <div style={{ fontSize: '13px', color: c.oscura ? 'rgba(255,255,255,0.65)' : GRIS }}>
-                    {c.global ? 'Se calcula de B + Premium.' : esJefe ? 'Sin fijar. Toca “Fijar”.' : 'Aún sin presupuesto.'}
+                    {c.global ? 'Se calcula de B + Premium.' : puedeEditar ? 'Sin fijar. Toca “Fijar”.' : 'Aún sin presupuesto.'}
                   </div>
                 ) : (
                   <>
