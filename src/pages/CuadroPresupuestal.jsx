@@ -72,16 +72,20 @@ export default function CuadroPresupuestal({ finca, fincas, esJefe }) {
   useEffect(() => { supabase.auth.getUser().then(({ data }) => setUserId(data?.user?.id || null)) }, [])
 
   const cargarRubros = useCallback(async () => {
-    const [{ data: rb }, { data: ins }, { data: cfg }] = await Promise.all([
+    const [{ data: rb }, { data: ins }, { data: cfg }, { data: usados }] = await Promise.all([
       supabase.schema('produccion').from('cuadro_rubro')
         .select('id, grupo, nombre, orden, origen, incluye_real, finca_id').eq('activo', true)
         .or(`finca_id.is.null,finca_id.eq.${finca.id}`).order('grupo').order('orden'),
       supabase.schema('produccion').from('insumo').select('id, categoria_presupuesto').eq('activo', true),
       supabase.schema('produccion').from('cuadro_rubro_finca').select('rubro_id, solo_ver').eq('finca_id', finca.id),
+      // Rubros con algún valor guardado en esta finca (para saber si usa la plantilla común).
+      supabase.schema('produccion').from('cuadro_valor').select('rubro_id, cuadro_mes!inner(finca_id)')
+        .eq('cuadro_mes.finca_id', finca.id).neq('valor', 0).limit(5000),
     ])
+    const usa = new Set((usados || []).map(u => u.rubro_id))
     // "Solo se ve": la fila se muestra (como en el Excel) pero no suma a nada.
     const sv = new Set((cfg || []).filter(c => c.solo_ver).map(c => c.rubro_id))
-    setRubros((rb || []).map(r => ({ ...r, soloVer: sv.has(r.id) })))
+    setRubros((rb || []).map(r => ({ ...r, soloVer: sv.has(r.id), usado: usa.has(r.id) })))
     const cm = {}; (ins || []).forEach(i => { cm[i.id] = i.categoria_presupuesto }); setCatIns(cm)
   }, [finca.id])
   useEffect(() => { cargarRubros() }, [cargarRubros])
@@ -203,9 +207,12 @@ export default function CuadroPresupuestal({ finca, fincas, esJefe }) {
   }, [modo, finca.id, anio, rubros])
 
   const val = id => parseNum(txt[id])
-  // Rubros visibles de ESTA finca: por grupo, sus rubros propios (finca_id) si
-  // tiene; si no, la plantilla compartida (finca_id null). Así cada finca ve su
-  // propio desglose y no los rubros de las demás.
+  // Rubros visibles de ESTA finca, por grupo:
+  //  - si la finca ya usa la plantilla común en ese grupo (tiene valores en ella)
+  //    → plantilla común + sus rubros propios agregados (caso Langisa);
+  //  - si solo tiene rubros propios → solo los propios (su propio desglose);
+  //  - si no tiene propios → la plantilla común.
+  // Antes, agregar UN rubro propio escondía toda la plantilla del grupo.
   const rubrosVis = useMemo(() => {
     const byG = {}
     for (const r of rubros) (byG[r.grupo] = byG[r.grupo] || []).push(r)
@@ -213,7 +220,10 @@ export default function CuadroPresupuestal({ finca, fincas, esJefe }) {
     for (const [g] of GRUPOS) {
       const arr = byG[g] || []
       const own = arr.filter(r => r.finca_id === finca.id)
-      out.push(...(own.length ? own : arr.filter(r => r.finca_id == null)))
+      const shared = arr.filter(r => r.finca_id == null)
+      if (!own.length) out.push(...shared)
+      else if (shared.some(r => r.usado)) out.push(...[...shared, ...own].sort((a, b) => a.orden - b.orden))
+      else out.push(...own)
     }
     return out
   }, [rubros, finca.id])
