@@ -104,6 +104,7 @@ export default function Catalogo({ esJefe, esJefeGlobal, fincas, tabInicial }) {
   const [editConfig, setEditConfig] = useState(null)  // id de insumo en "Configurar todo de una"
   const [presentaciones, setPresentaciones] = useState([])
   const [busqCat, setBusqCat] = useState('')   // filtro por nombre en el catálogo
+  const [catFiltro, setCatFiltro] = useState('') // filtro por categoría (insumos): '' = todas, 'SIN' = sin categoría
   const [busqFoco, setBusqFoco] = useState(false)  // muestra la lista desplegable al escribir
   const [recostModal, setRecostModal] = useState(null)  // { prodId, nombre, esIns, fincas:[{id,nombre,consumos}] }
   const [recostChoice, setRecostChoice] = useState({})  // fincaId -> 'recostear' | 'mantener'
@@ -288,8 +289,10 @@ export default function Catalogo({ esJefe, esJefeGlobal, fincas, tabInicial }) {
   if (!esJefe) return <div style={{ padding: '2rem', color: GRIS }}>El catálogo lo administran el jefe y las contadoras.</div>
 
   const solActual = tab === 'insumos' ? solIns : solBal
+  const pasaCat = p => tab !== 'insumos' || !catFiltro || (catFiltro === 'SIN' ? !p.categoria_presupuesto : p.categoria_presupuesto === catFiltro)
   const lista = (tab === 'insumos' ? insumos : productos)
     .filter(p => !busqCat.trim() || p.nombre.toLowerCase().includes(busqCat.trim().toLowerCase()))
+    .filter(pasaCat)
 
   return (
     <div style={{ padding: '1.4rem 1.5rem', maxWidth: '1040px', color: NAVY, fontFamily: 'Inter, system-ui, sans-serif' }}>
@@ -358,16 +361,26 @@ export default function Catalogo({ esJefe, esJefeGlobal, fincas, tabInicial }) {
 
       <div style={{ display: 'flex', gap: '8px', marginBottom: '16px', flexWrap: 'wrap' }}>
         {[['insumos', 'Insumos'], ['balanceados', 'Balanceados'], ['diesel', 'Diesel']].map(([id, txt]) => (
-          <button key={id} onClick={() => { setTab(id); setAbierto(null); setNuevo(false); setBusqCat('') }} style={{
+          <button key={id} onClick={() => { setTab(id); setAbierto(null); setNuevo(false); setBusqCat(''); setCatFiltro('') }} style={{
             padding: '8px 16px', borderRadius: '20px', fontFamily: 'inherit', fontSize: '13px', cursor: 'pointer',
             border: '0.5px solid ' + (tab === id ? '#9cc4e8' : BORDE), background: tab === id ? '#E6F1FB' : 'white',
             color: tab === id ? AZUL : NAVY, fontWeight: tab === id ? 500 : 400 }}>{txt}</button>
         ))}
         {tab !== 'diesel' && (() => {
           const todos = (tab === 'insumos' ? insumos : productos)
-          const sugeridos = todos.filter(p => !busqCat.trim() || p.nombre.toLowerCase().includes(busqCat.trim().toLowerCase()))
-          return (
-          <div style={{ position: 'relative', marginLeft: esJefeGlobal ? '0' : 'auto' }}>
+          const sugeridos = todos.filter(p => !busqCat.trim() || p.nombre.toLowerCase().includes(busqCat.trim().toLowerCase())).filter(pasaCat)
+          const nCat = c => insumos.filter(p => (c === 'SIN' ? !p.categoria_presupuesto : p.categoria_presupuesto === c)).length
+          return (<>
+          {tab === 'insumos' && (
+            <select value={catFiltro} onChange={e => setCatFiltro(e.target.value)} title="Filtrar por categoría"
+              style={{ padding: '8px 10px', fontSize: '13px', fontFamily: 'inherit', border: '0.5px solid ' + (catFiltro ? '#9cc4e8' : BORDE), borderRadius: '9px',
+                       background: catFiltro ? '#E6F1FB' : 'white', color: catFiltro ? AZUL : NAVY, marginLeft: esJefeGlobal ? '0' : 'auto', cursor: 'pointer' }}>
+              <option value="">Todas las categorías ({insumos.length})</option>
+              {CATS_INS.map(([c, l]) => <option key={c} value={c}>{l} ({nCat(c)})</option>)}
+              <option value="SIN">Sin categoría ({nCat('SIN')})</option>
+            </select>
+          )}
+          <div style={{ position: 'relative', marginLeft: esJefeGlobal || tab === 'insumos' ? '0' : 'auto' }}>
             <input type="text" value={busqCat} onChange={e => setBusqCat(e.target.value)}
                    onFocus={() => setBusqFoco(true)} onBlur={() => setTimeout(() => setBusqFoco(false), 150)}
                    placeholder={`Buscar ${tab === 'insumos' ? 'insumo' : 'balanceado'}…`}
@@ -390,7 +403,7 @@ export default function Catalogo({ esJefe, esJefeGlobal, fincas, tabInicial }) {
               </div>
             )}
           </div>
-          )
+          </>)
         })()}
         {esJefeGlobal && tab !== 'diesel' && (
           <button onClick={() => { setNuevo(true); setAviso(null) }} style={{ ...btn, marginLeft: 'auto' }}>
@@ -833,7 +846,7 @@ export default function Catalogo({ esJefe, esJefeGlobal, fincas, tabInicial }) {
               </div>
             )
           })}
-          {lista.length === 0 && <div style={{ padding: '18px', textAlign: 'center', color: GRIS, fontSize: '13px' }}>Nada en el catálogo todavía.</div>}
+          {lista.length === 0 && <div style={{ padding: '18px', textAlign: 'center', color: GRIS, fontSize: '13px' }}>{busqCat.trim() || catFiltro ? 'Ningún insumo con ese filtro.' : 'Nada en el catálogo todavía.'}</div>}
         </div>
       )}
       </>)}
