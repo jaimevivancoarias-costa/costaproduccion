@@ -30,15 +30,13 @@ const cant2 = n => Number(n || 0).toLocaleString('es-EC', { maximumFractionDigit
 
 const primeroDelMes = iso => iso.slice(0, 8) + '01'
 
-// Lunes y domingo de la semana pasada, para el reporte de los lunes.
-function semanaPasada() {
-  const d = new Date(hoyISO() + 'T12:00:00')
-  const dia = (d.getDay() + 6) % 7          // 0 = lunes
-  const lunEsta = new Date(d); lunEsta.setDate(d.getDate() - dia)
-  const lun = new Date(lunEsta); lun.setDate(lunEsta.getDate() - 7)
-  const dom = new Date(lun); dom.setDate(lun.getDate() + 6)
-  return [lun.toISOString().slice(0, 10), dom.toISOString().slice(0, 10)]
-}
+// Categorías de insumo (mismas del Catálogo).
+const CATS_INS = [['ANTIBIOTICOS', 'Antibióticos'], ['ANTIPARASITARIO', 'Antiparasitario'], ['BACTERIAS', 'Bacterias'], ['DESINFECTANTES', 'Desinfectantes'], ['FERTILIZANTES', 'Fertilizantes'], ['VITAMINAS', 'Vitaminas'], ['PRESERVANTES', 'Preservantes'], ['NO_APLICA', 'No aplica']]
+const catLabelIns = v => v === 'SIN' ? 'Sin categoría' : ((CATS_INS.find(c => c[0] === v) || [])[1] || '')
+const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
+const finDeMes = iso => { const [y, m] = iso.split('-').map(Number); return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10) }
+const mesMas = (iso, d) => { const [y, m] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1 + d, 1)).toISOString().slice(0, 10) }
+
 
 export default function Reportes({ finca, fincas, esJefe, enfoqueInsumos }) {
   const [filas, setFilas] = useState([])
@@ -87,6 +85,9 @@ export default function Reportes({ finca, fincas, esJefe, enfoqueInsumos }) {
   const [porLoteIns, setPorLoteIns] = useState({}) // insumo_id  -> [{fecha, precio, cantidad, costo}] (insumos, unidad de compra)
   const [porLoteDsl, setPorLoteDsl] = useState({}) // tipo_id    -> [{fecha, precio, galones, costo}] (diesel)
   const [cicloSel, setCicloSel] = useState('')
+  const [catIns, setCatIns] = useState('')        // filtro por categoría de insumo ('' = todas, 'SIN' = sin categoría)
+  const [catDe, setCatDe] = useState({})          // insumo_id -> categoria_presupuesto
+  const [periodo, setPeriodo] = useState('mes')   // flechas: 'mes' | 'sem'
   const [perdidasR, setPerdidasR] = useState(0)   // $ de bajas (robo/merma) del rango, cargadas al costo
 
   // Consumo: lo esencial de la pestaña Consumo. Cosechas y "En proceso" se
@@ -175,13 +176,13 @@ export default function Reportes({ finca, fincas, esJefe, enfoqueInsumos }) {
     let vivo = true
     ;(async () => {
       const [{ data: ins }, { data: ov }] = await Promise.all([
-        supabase.schema('produccion').from('insumo').select('id, unidad, unidad_compra, factor').eq('activo', true),
+        supabase.schema('produccion').from('insumo').select('id, unidad, unidad_compra, factor, categoria_presupuesto'),
         supabase.schema('produccion').from('insumo_finca').select('insumo_id, unidad, factor').eq('finca_id', finca.id),
       ])
       const m = {}
       ;(ins || []).forEach(i => { m[i.id] = { unidad: i.unidad, unidad_compra: i.unidad_compra, factor: Number(i.factor) || 1 } })
       ;(ov || []).forEach(x => { if (m[x.insumo_id]) { if (x.unidad) m[x.insumo_id].unidad = x.unidad; if (x.factor != null) m[x.insumo_id].factor = Number(x.factor) || 1 } })
-      if (vivo) setFactoresIns(m)
+      if (vivo) { setFactoresIns(m); setCatDe(Object.fromEntries((ins || []).map(i => [i.id, i.categoria_presupuesto || null]))) }
     })()
     return () => { vivo = false }
   }, [finca.id])
@@ -377,11 +378,47 @@ export default function Reportes({ finca, fincas, esJefe, enfoqueInsumos }) {
     setHasta(c.fecha_cierre || hoyISO())
   }
 
+  // Filtro por categoría de insumo (Consumo, Valorización y Estado).
+  const pasaCatIns = id => !catIns || (catIns === 'SIN' ? !catDe[id] : catDe[id] === catIns)
+  const valorVis = useMemo(() => valTipo === 'insumo' && catIns ? valor.filter(v => pasaCatIns(v.insumo_id)) : valor, [valor, valTipo, catIns, catDe])
+  const estadoVis = useMemo(() => estTipo === 'insumo' && catIns ? estado.filter(e => pasaCatIns(e.insumo_id)) : estado, [estado, estTipo, catIns, catDe])
+
+  // Flechas ‹ ›: mueve el rango un mes o una semana completa.
+  const irPeriodo = (modo, paso) => {
+    const hoy = hoyISO()
+    let d
+    if (modo === 'mes') {
+      d = paso === 0 ? primeroDelMes(hoy) : mesMas(primeroDelMes(desde), paso)
+      if (d > hoy) return
+      const h = finDeMes(d); setDesde(d); setHasta(h > hoy ? hoy : h)
+    } else {
+      d = paso === 0 ? lunesDe(hoy) : sumarDias(lunesDe(desde), 7 * paso)
+      if (d > hoy) return
+      const h = sumarDias(d, 6); setDesde(d); setHasta(h > hoy ? hoy : h)
+    }
+    setCicloSel('')
+  }
+  const etiquetaPeriodo = (() => {
+    const hoy = hoyISO()
+    if (periodo === 'mes') {
+      const h = finDeMes(desde)
+      if (desde === primeroDelMes(desde) && (hasta === h || (hasta === hoy && h > hoy))) {
+        const [y, m] = desde.split('-').map(Number); return MESES[m - 1] + ' ' + y
+      }
+    } else {
+      const h = sumarDias(desde, 6)
+      if (desde === lunesDe(desde) && (hasta === h || (hasta === hoy && h > hoy))) return 'Semana ' + corta(desde) + ' – ' + corta(h)
+    }
+    return corta(desde) + ' – ' + corta(hasta)
+  })()
+  const sigBloq = periodo === 'mes' ? mesMas(primeroDelMes(desde), 1) > hoyISO() : sumarDias(lunesDe(desde), 7) > hoyISO()
+
   // Filtrado por tipo y agregado segun lo elegido.
   const visibles = useMemo(
     () => filas.filter(f => (tipo === 'todo' || f.tipo === tipo)
-      && (!filtros.length || filtros.includes(f.item_id) || filtros.includes(f.piscina_id))),
-    [filas, tipo, filtros])
+      && (!filtros.length || filtros.includes(f.item_id) || filtros.includes(f.piscina_id))
+      && (!catIns || (f.tipo === 'insumo' && pasaCatIns(f.item_id)))),
+    [filas, tipo, filtros, catIns, catDe])
 
   // Opciones del filtro: productos/insumos y piscinas presentes en el rango.
   const opcItems = useMemo(() => {
@@ -569,7 +606,7 @@ export default function Reportes({ finca, fincas, esJefe, enfoqueInsumos }) {
     ]
     return {
       titulo: 'Reporte de Consumo', finca: todasFincas ? 'Todas las fincas' : finca.nombre,
-      categoria: tipo === 'todo' ? '' : cap1(tipo === 'insumo' ? 'insumos' : tipo),
+      categoria: catIns ? 'Insumos · ' + catLabelIns(catIns) : (tipo === 'todo' ? '' : cap1(tipo === 'insumo' ? 'insumos' : tipo)),
       meta: [{ k: 'Rango', v: `${corta(desde)} – ${corta(hasta)}` }, { k: 'Impreso', v: corta(hoyISO()) }],
       cards, columnas, filas: filasRep, total,
     }
@@ -621,16 +658,11 @@ export default function Reportes({ finca, fincas, esJefe, enfoqueInsumos }) {
           <input type="date" value={hasta} min={desde} max={hoyISO()}
                  onChange={e => { setHasta(e.target.value); setCicloSel('') }} style={entrada} />
         </Campo>
-        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-          <Chip pequeno onClick={() => { const [l, d] = semanaPasada(); setDesde(l); setHasta(d); setCicloSel('') }}>
-            Semana pasada
-          </Chip>
-          <Chip pequeno onClick={() => { setDesde(primeroDelMes(hoyISO())); setHasta(hoyISO()); setCicloSel('') }}>
-            Este mes
-          </Chip>
-          <Chip pequeno onClick={() => { const finAnt = sumarDias(primeroDelMes(hoyISO()), -1); setDesde(primeroDelMes(finAnt)); setHasta(finAnt); setCicloSel('') }}>
-            Mes pasado
-          </Chip>
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+          <Seg valor={periodo} onCambio={v => { setPeriodo(v); irPeriodo(v, 0) }} opciones={[['mes', 'Mes'], ['sem', 'Semana']]} />
+          <button onClick={() => irPeriodo(periodo, -1)} aria-label="Anterior" style={flecha}>‹</button>
+          <span style={{ fontSize: '13.5px', fontWeight: 600, minWidth: '150px', textAlign: 'center' }}>{etiquetaPeriodo}</span>
+          <button onClick={() => irPeriodo(periodo, 1)} disabled={sigBloq} aria-label="Siguiente" style={{ ...flecha, opacity: sigBloq ? 0.35 : 1, cursor: sigBloq ? 'default' : 'pointer' }}>›</button>
         </div>
         {!todasFincas && ciclos.length > 0 && (
           <Campo label="O un ciclo">
@@ -662,14 +694,18 @@ export default function Reportes({ finca, fincas, esJefe, enfoqueInsumos }) {
                           todasFincas={todasFincas} />
       )}
 
+      {((kind === 'valorizacion' && valTipo === 'insumo') || (kind === 'estado' && estTipo === 'insumo')) && (
+        <div style={{ marginBottom: '12px' }}><SelCat valor={catIns} onCambio={setCatIns} /></div>
+      )}
+
       {kind === 'valorizacion' && (
-        <ReporteValorizacion valor={valor} valFincas={valFincas} fincas={fincas}
+        <ReporteValorizacion valor={valorVis} valFincas={valFincas} fincas={fincas}
                              fincaSel={valFinca} onFinca={setValFinca}
                              tipo={valTipo} onTipo={setValTipo} diesel={dslVal} esJefe={esJefe} />
       )}
 
       {kind === 'estado' && (
-        <ReporteEstado estado={estado} fincas={fincas}
+        <ReporteEstado estado={estadoVis} fincas={fincas}
                        fincaSel={estFinca} onFinca={setEstFinca}
                        tipo={estTipo} onTipo={setEstTipo} />
       )}
@@ -688,6 +724,7 @@ export default function Reportes({ finca, fincas, esJefe, enfoqueInsumos }) {
       <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '12px' }}>
         <Seg valor={tipo} onCambio={setTipo}
              opciones={[['todo', 'Todo'], ['balanceado', 'Balanceado'], ['insumo', 'Insumos'], ...(!todasFincas ? [['diesel', 'Diesel']] : [])]} />
+        {(tipo === 'todo' || tipo === 'insumo') && <SelCat valor={catIns} onCambio={setCatIns} />}
         <span style={{ color: '#c3d0db' }}>|</span>
         <Seg valor={agrupar} onCambio={v => v !== 'piscina' || !todasFincas ? setAgrupar(v) : null}
              opciones={[['item', 'Por producto'], ...(!todasFincas ? [['piscina', 'Por piscina']] : []), ['finca', 'Por finca']]} />
@@ -2401,6 +2438,19 @@ const GRID = '1fr 150px 120px 160px'
 
 function dias(a, b) {
   return Math.max(1, Math.floor((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 86400000) + 1)
+}
+
+const flecha = { border: '0.5px solid ' + BORDE, background: 'white', borderRadius: '8px', width: '30px', height: '30px', fontSize: '17px', lineHeight: 1, color: NAVY, cursor: 'pointer', fontFamily: 'inherit' }
+
+function SelCat({ valor, onCambio }) {
+  return (
+    <select value={valor} onChange={e => onCambio(e.target.value)}
+            style={{ ...entrada, minWidth: '190px', borderColor: valor ? AZUL : undefined, color: valor ? AZUL : undefined }}>
+      <option value="">Todas las categorías</option>
+      {CATS_INS.map(([c, l]) => <option key={c} value={c}>{l}</option>)}
+      <option value="SIN">Sin categoría</option>
+    </select>
+  )
 }
 
 function Campo({ label, children }) {
