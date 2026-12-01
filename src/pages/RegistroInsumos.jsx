@@ -1043,21 +1043,25 @@ function Agregar({ insumos, usados, onGuardar, onCerrar }) {
         <div style={{ fontSize: '10px', color: GRIS, marginBottom: '4px' }}>Se aplica en {uLbl(elegido)}</div>
       )}
       <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
-        <CampoNumero value={cant} pista
+        {/* Sin `pista` adentro: su texto sin salto ensanchaba el campo más que la
+            celda del día y el ok/× se salían bajo la columna de al lado (el ok
+            "desaparecía" al escribir, cuando dejaba de estar semitransparente). */}
+        <CampoNumero value={cant} size={4}
           placeholder={elegido ? `Cantidad en ${uLbl(elegido)}` : 'Cantidad'}
           onChange={v => setCant(v)}
           onKeyDown={e => e.key === 'Enter' && (onGuardar(insumoId, cant))}
           style={{ flex: 1, fontFamily: 'inherit', fontSize: '11px', padding: '4px',
                    border: '0.5px solid ' + BORDE, borderRadius: '6px', minWidth: 0 }} />
         <button onClick={() => onGuardar(insumoId, cant)} disabled={!insumoId || !numDec(cant)}
-          style={{ border: 'none', background: AZUL, color: 'white', borderRadius: '6px',
+          style={{ flexShrink: 0, border: 'none', background: AZUL, color: 'white', borderRadius: '6px',
                    fontFamily: 'inherit', fontSize: '11px', padding: '4px 8px',
                    cursor: 'pointer', opacity: (!insumoId || !numDec(cant)) ? 0.4 : 1 }}>ok</button>
         <button onClick={onCerrar}
-          style={{ border: '0.5px solid ' + BORDE, background: 'white', borderRadius: '6px',
+          style={{ flexShrink: 0, border: '0.5px solid ' + BORDE, background: 'white', borderRadius: '6px',
                    fontFamily: 'inherit', fontSize: '11px', padding: '4px 7px', cursor: 'pointer',
                    color: GRIS }}>×</button>
       </div>
+      <div style={{ fontSize: '10px', color: '#a7b4c1', marginTop: '2px', lineHeight: 1.25 }}>Coma o punto para decimales</div>
     </div>
   )
 }
