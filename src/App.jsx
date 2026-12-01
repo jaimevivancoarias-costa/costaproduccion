@@ -625,17 +625,22 @@ function AvisoCierres({ fincas, esJefe, onCerrar }) {
         const out = []
         for (let from = 0; ; from += 1000) {
           const { data, error } = await build().range(from, from + 999)
-          if (error || !data || !data.length) break
+          // Si una página falla, no mostrar el aviso a medias (saldrían días
+          // cerrados como pendientes): se corta todo y se reintenta luego.
+          if (error) throw error
+          if (!data || !data.length) break
           out.push(...data)
           if (data.length < 1000) break
         }
         return out
       }
       const anioPiso = Number(PISO_AVISO.slice(0, 4))
-      const [cerrD, { data: tiIni }, { data: tbIni }, { data: dcIni }, dCons, semC] = await Promise.all([
+      let cerrD, tiIni, tbIni, dcIni, dCons, semC
+      try {
+      ;[cerrD, { data: tiIni }, { data: tbIni }, { data: dcIni }, dCons, semC] = await Promise.all([
         fetchAll(() => supabase.schema('produccion').from('dia_registro')
           .select('finca_id, fecha, ambito').eq('estado', 'cerrado')
-          .gte('fecha', PISO_AVISO).lte('fecha', ayer).in('finca_id', ids).order('finca_id')),
+          .gte('fecha', PISO_AVISO).lte('fecha', ayer).in('finca_id', ids).order('id')),
         supabase.schema('produccion').from('toma_inventario')
           .select('finca_id, fecha').eq('es_inicial', true).in('finca_id', ids),
         supabase.schema('produccion').from('toma_balanceado')
@@ -643,10 +648,11 @@ function AvisoCierres({ fincas, esJefe, onCerrar }) {
         supabase.schema('produccion').from('diesel_conteo')
           .select('finca_id, fecha').eq('es_inicial', true).in('finca_id', ids),
         fetchAll(() => supabase.schema('produccion').from('diesel_consumo')
-          .select('finca_id, fecha').gte('fecha', PISO_AVISO).lte('fecha', ayer).in('finca_id', ids).order('finca_id')),
+          .select('finca_id, fecha').gte('fecha', PISO_AVISO).lte('fecha', ayer).in('finca_id', ids).order('id')),
         fetchAll(() => supabase.schema('produccion').from('semana_cerrada')
-          .select('finca_id, anio, semana, ambito').gte('anio', anioPiso).in('finca_id', ids).order('finca_id')),
+          .select('finca_id, anio, semana, ambito').gte('anio', anioPiso).in('finca_id', ids).order('id')),
       ])
+      } catch (e) { console.warn('AvisoCierres: no se pudo cargar', e); return }
       if (!vivo) return
       // Inventario inicial (el más antiguo) por finca y ámbito = desde dónde contar.
       const minPorFinca = rows => { const m = {}; (rows || []).forEach(r => { if (!m[r.finca_id] || r.fecha < m[r.finca_id]) m[r.finca_id] = r.fecha }); return m }
