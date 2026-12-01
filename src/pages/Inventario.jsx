@@ -990,6 +990,29 @@ export default function Inventario({ finca, esJefe, esJefeGlobal, abrirIngresos,
     })()
     return () => { vivo = false }
   }, [contando, fecha, finca.id, primeraVez, editToma])
+  // Guías con fecha POSTERIOR al conteo (ya cargadas). Si el conteo es de un
+  // día pasado, lo que llegó después NO debe contarse (si no, se duplica:
+  // sale como sobrante y luego vuelve a entrar con la guía). Solo avisa.
+  const [guiasPost, setGuiasPost] = useState([])   // [{ fecha, guia, lineas: [{ insumo_id, cantidad }] }]
+  useEffect(() => {
+    if (!contando || primeraVez || !fecha || fecha >= hoyISO() || (editToma && editToma.es_inicial)) { setGuiasPost([]); return }
+    let vivo = true
+    ;(async () => {
+      const { data } = await supabase.schema('produccion').from('ingreso_insumo')
+        .select('fecha, numero_guia, ingreso_insumo_linea(insumo_id, cantidad)')
+        .eq('finca_id', finca.id).gt('fecha', fecha).lte('fecha', hoyISO()).order('fecha')
+      if (!vivo) return
+      setGuiasPost((data || []).map(g => ({ fecha: g.fecha, guia: g.numero_guia,
+        lineas: (g.ingreso_insumo_linea || []).filter(l => Number(l.cantidad) > 0) })).filter(g => g.lineas.length))
+    })()
+    return () => { vivo = false }
+  }, [contando, fecha, finca.id, primeraVez, editToma])
+  // insumo_id -> { cant, fecha (primera) }
+  const postPorInsumo = {}
+  guiasPost.forEach(g => g.lineas.forEach(l => {
+    const x = postPorInsumo[l.insumo_id] || (postPorInsumo[l.insumo_id] = { cant: 0, fecha: g.fecha })
+    x.cant += Number(l.cantidad)
+  }))
   const ultimo = conteos[0]
 
   // El valor se calcula a PRECIO ACTUAL: saldo × precio vigente. Así, al
@@ -1871,6 +1894,25 @@ export default function Inventario({ finca, esJefe, esJefeGlobal, abrirIngresos,
             </div>
           </div>
 
+          {!modoIni && guiasPost.length > 0 && (() => {
+            const nom = {}; filas.forEach(f => { nom[f.insumo_id] = f.insumo })
+            return (
+              <div style={{ padding: '12px 16px', borderBottom: '0.5px solid ' + BORDE, background: '#FDF3DF' }}>
+                <div style={{ fontSize: '13px', fontWeight: 600, color: '#6b4e12', marginBottom: '4px' }}>
+                  ⚠ Ojo: estás contando el {ddmm(fecha)}, pero después llegaron estas guías
+                </div>
+                {guiasPost.map((g, i) => (
+                  <div key={i} style={{ fontSize: '12.5px', color: '#7a5410', lineHeight: 1.6 }}>
+                    Guía {g.guia || 's/n'} · {ddmm(g.fecha)} — {g.lineas.map(l => `${nom[l.insumo_id] || 'insumo'} ${limpio(Number(l.cantidad))}`).join(', ')}
+                  </div>
+                ))}
+                <div style={{ fontSize: '12.5px', color: '#7a5410', marginTop: '4px', fontWeight: 600 }}>
+                  No los cuentes: anota solo lo que había el {ddmm(fecha)}.
+                </div>
+              </div>
+            )
+          })()}
+
           {!primeraVez && !editToma && (
             <div style={{ padding: '13px 16px', borderBottom: '0.5px solid ' + BORDE, background: '#F4F9FF' }}>
               <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
@@ -1922,7 +1964,11 @@ export default function Inventario({ finca, esJefe, esJefeGlobal, abrirIngresos,
                 <div style={{ padding: '9px 16px', background: '#fbfcfe', borderTop: '1px solid ' + BORDE, borderBottom: '0.5px solid ' + BORDE, fontSize: '11px', fontWeight: 600, color: GRIS, textTransform: 'uppercase', letterSpacing: '.03em' }}>Sin inventario</div>
               )}
               <Fila anchos={modoIni ? ANCHOS_CONTEO_INI : ANCHOS_CONTEO_EDIT}>
-                <Celda>{f.insumo}</Celda>
+                <Celda>{f.insumo}{!modoIni && postPorInsumo[f.insumo_id] && (
+                  <span style={{ display: 'block', marginTop: '3px' }}><span style={{ fontSize: '10.5px', background: '#FDF3DF', color: '#7a5410', border: '0.5px solid #eedcb0', borderRadius: '6px', padding: '1px 6px' }}>
+                    llegaron {limpio(postPorInsumo[f.insumo_id].cant)} el {ddmm(postPorInsumo[f.insumo_id].fecha)}
+                  </span></span>
+                )}</Celda>
                 <Celda gris>
                   <span style={{ color: NAVY, fontWeight: 500 }}>{cap1(UNIDAD[f.unidad] || f.unidad)}</span>
                   {convF && <>
@@ -1993,6 +2039,12 @@ export default function Inventario({ finca, esJefe, esJefeGlobal, abrirIngresos,
                       : <><span style={{ fontWeight: 600, color: GRIS }}>{limpio(Number(f.saldo))}</span><div style={{ fontSize: '10px', color: '#aab8c6' }}>{uPresF}</div></>}
                   </Celda>
                 </>)}
+                {!modoIni && f.contado !== null && postPorInsumo[f.insumo_id] && f.diferencia > 0.0001
+                  && Math.abs(f.diferencia - postPorInsumo[f.insumo_id].cant) <= Math.max(0.05 * postPorInsumo[f.insumo_id].cant, 0.01) && (
+                  <div style={{ gridColumn: '1 / -1', padding: '0 12px 8px 12px', fontSize: '12px', color: ROJO, fontWeight: 600 }}>
+                    ⓘ Contaste {limpio(f.diferencia)} de más, justo lo que llegó el {ddmm(postPorInsumo[f.insumo_id].fecha)}. ¿Seguro que ya estaban el {ddmm(fecha)}?
+                  </div>
+                )}
                 {/* Motivo del descuadre: solo cuando no cuadra (recuento). */}
                 {!modoIni && f.contado !== null && Math.abs(f.diferencia || 0) > 0.0001 && (
                   <div style={{ gridColumn: '1 / -1', padding: '0 12px 11px 12px',

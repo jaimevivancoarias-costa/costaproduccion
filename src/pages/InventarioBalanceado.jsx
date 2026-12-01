@@ -680,6 +680,27 @@ export default function InventarioBalanceado({ finca, esJefe, esJefeGlobal, abri
   // cantidades, sin Sistema ni Diferencia), porque el inicial ES el punto de partida.
   const editaInicial = !!(editToma && editToma.es_inicial)
   const modoIni = primeraVez || editaInicial
+  // Guías con fecha POSTERIOR al conteo (ya cargadas): lo que llegó después
+  // NO debe contarse (se duplica: sobrante + la guía). Solo avisa.
+  const [guiasPost, setGuiasPost] = useState([])
+  useEffect(() => {
+    if (!contando || primeraVez || !fecha || fecha >= hoyISO() || editaInicial) { setGuiasPost([]); return }
+    let vivo = true
+    ;(async () => {
+      const { data } = await supabase.schema('produccion').from('ingreso_balanceado')
+        .select('fecha, numero_guia, ingreso_balanceado_linea(producto_id, cantidad)')
+        .eq('finca_id', finca.id).gt('fecha', fecha).lte('fecha', hoyISO()).order('fecha')
+      if (!vivo) return
+      setGuiasPost((data || []).map(g => ({ fecha: g.fecha, guia: g.numero_guia,
+        lineas: (g.ingreso_balanceado_linea || []).filter(l => Number(l.cantidad) > 0) })).filter(g => g.lineas.length))
+    })()
+    return () => { vivo = false }
+  }, [contando, fecha, finca.id, primeraVez, editaInicial])
+  const postPorProd = {}
+  guiasPost.forEach(g => g.lineas.forEach(l => {
+    const x = postPorProd[l.producto_id] || (postPorProd[l.producto_id] = { cant: 0, fecha: g.fecha })
+    x.cant += Number(l.cantidad)
+  }))
   const negativos = saldos.filter(s => Number(s.saldo) < -0.001).length
   // Productos cuya valorización sale $0: tienen un lote SIN costo (sin precio que
   // cubra la fecha del lote — p. ej. el inventario inicial sin precio cargado).
@@ -1295,6 +1316,25 @@ export default function InventarioBalanceado({ finca, esJefe, esJefeGlobal, abri
             </div>
           </div>
 
+          {!modoIni && guiasPost.length > 0 && (() => {
+            const nom = {}; filas.forEach(f => { nom[f.producto_id] = f.producto })
+            return (
+              <div style={{ padding: '12px 16px', borderBottom: '0.5px solid ' + BORDE, background: '#FDF3DF' }}>
+                <div style={{ fontSize: '13px', fontWeight: 600, color: '#6b4e12', marginBottom: '4px' }}>
+                  ⚠ Ojo: estás contando el {ddmm(fecha)}, pero después llegaron estas guías
+                </div>
+                {guiasPost.map((g, i) => (
+                  <div key={i} style={{ fontSize: '12.5px', color: '#7a5410', lineHeight: 1.6 }}>
+                    Guía {g.guia || 's/n'} · {ddmm(g.fecha)} — {g.lineas.map(l => `${nom[l.producto_id] || 'balanceado'} ${limpio(Number(l.cantidad))} sacos`).join(', ')}
+                  </div>
+                ))}
+                <div style={{ fontSize: '12.5px', color: '#7a5410', marginTop: '4px', fontWeight: 600 }}>
+                  No los cuentes: anota solo lo que había el {ddmm(fecha)}.
+                </div>
+              </div>
+            )
+          })()}
+
           {/* Si ese día ya hay consumos, preguntar si contó antes o después de
               alimentar (el default "Antes" = como funciona hoy). */}
           {!modoIni && Object.values(consumoDia).some(v => v > 0.0001) && (
@@ -1330,7 +1370,11 @@ export default function InventarioBalanceado({ finca, esJefe, esJefeGlobal, abri
               <div style={{ padding: '9px 14px', background: '#fbfcfe', borderTop: '1px solid ' + BORDE, borderBottom: '0.5px solid ' + BORDE, fontSize: '11px', fontWeight: 600, color: GRIS, textTransform: 'uppercase', letterSpacing: '.03em' }}>Sin inventario</div>
             )}
             <Fila gtc={gtcC}>
-              <Cel>{f.producto}</Cel>
+              <Cel>{f.producto}{!modoIni && postPorProd[f.producto_id] && (
+                <span style={{ display: 'block', marginTop: '3px' }}><span style={{ fontSize: '10.5px', background: '#FDF3DF', color: '#7a5410', border: '0.5px solid #eedcb0', borderRadius: '6px', padding: '1px 6px' }}>
+                  llegaron {limpio(postPorProd[f.producto_id].cant)} el {ddmm(postPorProd[f.producto_id].fecha)}
+                </span></span>
+              )}</Cel>
               <Cel centro gris><span style={{ color: NAVY, fontWeight: 500 }}>Saco</span> → Libras<div style={{ fontSize: '10px', color: GRIS }}>1 saco = {lps} lb</div></Cel>
               {modoIni ? (<>
                 <Cel centro gris></Cel>
@@ -1375,6 +1419,12 @@ export default function InventarioBalanceado({ finca, esJefe, esJefeGlobal, abri
                     : <><span style={{ fontWeight: 600, color: GRIS }}>{limpio(Number(f.saldo))}</span><div style={{ fontSize: '10px', color: '#aab8c6' }}>Sacos</div></>}
                 </Cel>
               </>)}
+              {!modoIni && f.contado !== null && postPorProd[f.producto_id] && f.diferencia > 0.001
+                && Math.abs(f.diferencia - postPorProd[f.producto_id].cant) <= Math.max(0.05 * postPorProd[f.producto_id].cant, 0.01) && (
+                <div style={{ gridColumn: '1 / -1', padding: '0 12px 8px', fontSize: '12px', color: ROJO, fontWeight: 600 }}>
+                  ⓘ Contaste {limpio(f.diferencia)} de más, justo lo que llegó el {ddmm(postPorProd[f.producto_id].fecha)}. ¿Seguro que ya estaban el {ddmm(fecha)}?
+                </div>
+              )}
               {!modoIni && f.contado !== null && Math.abs(f.diferencia || 0) > 0.001 && (
                 <div style={{ gridColumn: '1 / -1', padding: '0 12px 11px', display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', borderBottom: '0.5px solid #f1f6f9', marginTop: '-2px' }}>
                   <span style={{ fontSize: '11px', color: GRIS }}>{f.diferencia < 0 ? '¿Por qué faltan?' : '¿Por qué sobran?'}</span>
