@@ -49,8 +49,8 @@ export default function CentroControl({ fincas, onAbrirFinca }) {
     let vivo = true
     ;(async () => {
       const [a, b] = await Promise.all([
-        supabase.rpc('fn_cc_piscinas', { p_finca: null }),
-        supabase.rpc('fn_cc_fca_cerrados', { p_finca: null, p_desde: sumarDias(hoyISO(), -180) }),
+        supabase.schema('produccion').rpc('fn_cc_piscinas', { p_finca: null }),
+        supabase.schema('produccion').rpc('fn_cc_fca_cerrados', { p_finca: null, p_desde: sumarDias(hoyISO(), -180) }),
       ])
       if (!vivo) return
       if (a.error) { setError(a.error.message); setPisc([]); return }
