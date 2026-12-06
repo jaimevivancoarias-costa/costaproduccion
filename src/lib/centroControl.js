@@ -1,0 +1,107 @@
+// Centro de Control: reglas de acción y resúmenes a partir de fn_cc_piscinas.
+// Cada fila trae estado (verde/amarillo/rojo/gris), motivo, peso, desv_g,
+// desemp (crecimiento de la última semana ÷ esperado a esa talla) y tendencia.
+
+export const META_G = 30          // meta general: 30 g a los 60 días de engorde
+export const CERCA_META_G = 4     // a partir de 26 g se considera candidata a cosecha
+
+// Orden de urgencia de las acciones (menor = primero).
+export const ACCIONES = {
+  cosechar: { orden: 1, txt: 'Cosechar pronto', col: 'verde' },
+  revisar: { orden: 2, txt: 'Revisar piscina', col: 'rojo' },
+  frenando: { orden: 3, txt: 'Se está frenando', col: 'ambar' },
+  muestrear: { orden: 4, txt: 'Muestrear', col: 'ambar' },
+  datos: { orden: 5, txt: 'Corregir datos', col: 'gris' },
+}
+
+const recienEntro = p => p.estado === 'gris' && String(p.motivo || '').startsWith('Recién entró')
+
+// Acción sugerida para una piscina (null = sin acción urgente).
+export function accionDe(p) {
+  if (!p) return null
+  const motivo = String(p.motivo || '')
+  if (p.estado === 'gris') {
+    if (recienEntro(p)) return null
+    if (motivo.startsWith('Sin peso')) return 'muestrear'
+    return 'datos'
+  }
+  if (Number(p.peso) >= META_G - CERCA_META_G) return 'cosechar'
+  if (p.estado === 'rojo') return 'revisar'
+  if (motivo === 'Se está frenando') return 'frenando'
+  return null
+}
+
+export const mediana = arr => {
+  const v = arr.filter(x => x != null && Number.isFinite(Number(x))).map(Number).sort((a, b) => a - b)
+  if (!v.length) return null
+  const m = Math.floor(v.length / 2)
+  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2
+}
+
+// Resumen de una finca: en ritmo, desempeño mediano y cobertura de datos.
+// Las recién entradas no cuentan en la cobertura (todavía no se espera peso).
+export function resumenFinca(piscinas) {
+  const ps = piscinas || []
+  const evaluables = ps.filter(p => p.estado !== 'gris')
+  const base = ps.filter(p => !recienEntro(p))
+  const acciones = {}
+  for (const p of ps) { const a = accionDe(p); if (a) acciones[a] = (acciones[a] || 0) + 1 }
+  return {
+    total: ps.length,
+    enRitmo: ps.filter(p => p.estado === 'verde').length,
+    evaluables: evaluables.length,
+    desempMed: mediana(evaluables.map(p => p.desemp)),
+    cobertura: base.length ? evaluables.length / base.length : null,
+    acciones,
+  }
+}
+
+// Texto corto de la acción principal de una finca.
+export function accionPrincipal(acciones) {
+  const n = k => acciones[k] || 0
+  if (n('cosechar')) return { tipo: 'cosechar', txt: `${n('cosechar')} para cosechar` }
+  if (n('revisar')) return { tipo: 'revisar', txt: `${n('revisar')} ${n('revisar') === 1 ? 'atrasada' : 'atrasadas'}` }
+  if (n('frenando')) return { tipo: 'frenando', txt: `${n('frenando')} frenándose` }
+  if (n('muestrear') || n('datos')) return { tipo: 'datos', txt: `${n('muestrear') + n('datos')} sin datos` }
+  return { tipo: null, txt: 'Al día' }
+}
+
+// Números de la frase del día.
+export function fraseDia(piscinas) {
+  const ps = piscinas || []
+  let cosechar = 0, empeorando = 0, sinDatos = 0, atrasadas = 0
+  for (const p of ps) {
+    const a = accionDe(p)
+    if (a === 'cosechar') cosechar++
+    if (a === 'muestrear' || a === 'datos') sinDatos++
+    if (p.estado === 'rojo') atrasadas++
+    if (p.estado !== 'gris' && p.tendencia === 'empeora') empeorando++
+  }
+  return { cosechar, empeorando, sinDatos, atrasadas, total: ps.length }
+}
+
+// Bandeja de acciones: todas las piscinas con acción, ordenadas por urgencia.
+// Dentro de cosechar, las más pesadas primero; en el resto, las más atrasadas.
+export function bandeja(piscinas) {
+  return (piscinas || [])
+    .map(p => ({ p, a: accionDe(p) }))
+    .filter(x => x.a)
+    .sort((x, y) => ACCIONES[x.a].orden - ACCIONES[y.a].orden
+      || (x.a === 'cosechar' ? Number(y.p.peso) - Number(x.p.peso) : Number(x.p.desv_pct ?? 0) - Number(y.p.desv_pct ?? 0)))
+}
+
+// FCA de ciclos cerrados por finca: suma de alimento ÷ suma de biomasa producida
+// (ponderado, no promedio de FCAs). Excluye los "raros".
+export function fcaPorFinca(ciclos) {
+  const acc = {}
+  for (const c of (ciclos || [])) {
+    if (c.tipo === 'raro') continue
+    const a = (acc[c.finca_id] ||= { alim: 0, prod: 0, n: 0 })
+    a.alim += Number(c.alimento_lb) || 0
+    a.prod += (Number(c.cosecha_lb) || 0) + (Number(c.raleo_lb) || 0) + (Number(c.salida_lb) || 0) - (Number(c.entrada_lb) || 0)
+    a.n++
+  }
+  const r = {}
+  for (const [k, a] of Object.entries(acc)) r[k] = { fca: a.prod > 0 ? a.alim / a.prod : null, n: a.n }
+  return r
+}

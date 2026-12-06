@@ -17,6 +17,7 @@ import PresupuestoDiesel from './pages/PresupuestoDiesel'
 import Diesel from './pages/Diesel'
 import Historial from './pages/Historial'
 import Estimacion from './pages/Estimacion'
+import CentroControl from './pages/CentroControl'
 import CuadroPresupuestal from './pages/CuadroPresupuestal'
 import Catalogo from './pages/Catalogo'
 import EnConstruccion from './pages/EnConstruccion'
@@ -41,6 +42,7 @@ const GRUPOS = [
     { id: 'inventario', nombre: 'Inventario',     icono: 'caja' },
   ] },
   { titulo: 'Planeación', items: [
+    { id: 'control',    nombre: 'Centro de control', icono: 'pulso', soloJefe: true },
     { id: 'presupuesto', nombre: 'Presupuesto',   icono: 'moneda' },
     { id: 'cuadro',     nombre: 'Cuadro presupuestal', icono: 'moneda', soloJefe: true },
     { id: 'catalogo',   nombre: 'Catálogo',       icono: 'etiqueta', soloJefe: true },
@@ -64,6 +66,7 @@ function Icono({ tipo }) {
   const p = { width: 15, height: 15, viewBox: '0 0 16 16', fill: 'none',
               stroke: 'currentColor', strokeWidth: 1.5 }
   if (tipo === 'grid') return <svg {...p}><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg>
+  if (tipo === 'pulso') return <svg {...p}><path d="M1.5 8.5h3l1.5-4 2.5 7 1.8-4.5 1 1.5h3.2"/></svg>
   if (tipo === 'diana') return <svg {...p}><circle cx="8" cy="8" r="6"/><circle cx="8" cy="8" r="3"/><circle cx="8" cy="8" r="0.5" fill="currentColor"/></svg>
   if (tipo === 'calendario') return <svg {...p}><rect x="2" y="3" width="12" height="11" rx="1.5"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3"/></svg>
   if (tipo === 'barras') return <svg {...p}><path d="M3 13V7M8 13V3M13 13v-4"/></svg>
@@ -545,6 +548,8 @@ export default function App() {
             <Reportes key={finca.id} finca={finca} fincas={fincas} esJefe={esJefe} enfoqueInsumos={verInsumos} />
           ) : tabId === 'historial' ? (
             <Historial key={finca.id} finca={finca} esJefe={esJefe} todasLasFincas={fincas.length} />
+          ) : tabId === 'control' ? (
+            <CentroControl fincas={fincas} onAbrirFinca={fid => { setFincaId(fid); irModulo('estimacion') }} />
           ) : tabId === 'estimacion' ? (
             <Estimacion key={finca.id} finca={finca} esJefe={esJefe} nombre={nombre} />
           ) : tabId === 'cuadro' ? (
