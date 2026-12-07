@@ -3,7 +3,8 @@ import { supabase } from '../lib/supabase'
 import { hoyISO, sumarDias, MESES } from '../lib/fechas'
 import { accionDe, resumenFinca, accionPrincipal, bandeja, fcaPorFinca, ACCIONES } from '../lib/centroControl'
 import { plataPiscina, precioOptsDe, frasePlata, DIAS_RIESGO } from '../lib/ccPlata'
-import { aplicarFiltros, filaPiscina, mesDe } from '../lib/ccResumen'
+import { aplicarFiltros, filaPiscina, mesDe, sumaPorCiclo } from '../lib/ccResumen'
+import { traerTodo } from '../lib/traerTodo'
 import { NAVY, AZUL, GRIS, VERDE, AMBAR, ROJO, BORDE, num1, num2, pct0, signo, flecha, fcaTono, desTono, card, enlace, Pill, dinero } from '../components/ccUi'
 import Filtros, { FILTROS_VACIOS } from '../components/ccFiltros'
 import TablaPiscinas from '../components/ccTablaPiscinas'
@@ -65,11 +66,14 @@ export default function CentroControl({ onAbrirFinca }) {
     let vivo = true
     ;(async () => {
       const db = supabase.schema('produccion')
-      const [a, b, c, x, pc, par, cq, mf] = await Promise.all([
+      const [a, b, c, x, sem, pc, par, cq, mf] = await Promise.all([
         db.rpc('fn_cc_piscinas', { p_finca: null }),
         db.rpc('fn_cc_fca_cerrados', { p_finca: null, p_desde: sumarDias(hoyISO(), -180) }),
         db.rpc('fn_cc_plata', { p_finca: null }),
         db.rpc('fn_cc_extra', { p_finca: null }),
+        // Alimento de los 7 días hasta ayer (hoy no cuenta), igual que Estimación.
+        traerTodo(() => db.from('alimentacion').select('ciclo_id, libras').eq('sin_alimentacion', false)
+          .gte('fecha', sumarDias(hoyISO(), -7)).lte('fecha', sumarDias(hoyISO(), -1)).order('id')),
         db.from('precio_camaron').select('tipo, orden, precio').order('orden'),
         db.from('parametro').select('clave, valor').in('clave', ['rend_entero', 'rend_cola', 'cv_talla']),
         db.from('cuadro_mes').select('finca_id, anio, mes, hadia_total, hadia_real'),
@@ -83,7 +87,9 @@ export default function CentroControl({ onAbrirFinca }) {
       setCuadro(cq.data || [])
       setCiclos(b.data || [])
       setPlataRaw(c.data || [])
-      setExtraRaw(x.data || [])
+      // Si esa lectura falla se muestra "—", no un número calculado de otra forma.
+      const semana = sumaPorCiclo(sem.data)
+      setExtraRaw((x.data || []).map(r => ({ ...r, cons7_lb: sem.error ? null : semana[r.ciclo_id] || 0 })))
       setPrecioOpts(precioOptsDe(pc.data, par.data))
       setHora(new Date())
     })()

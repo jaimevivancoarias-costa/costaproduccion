@@ -1,5 +1,6 @@
 import { useState, Fragment } from 'react'
 import { ordenar } from '../lib/ccResumen'
+import { PARAM } from '../lib/estimacion'
 import { NAVY, GRIS, VERDE, ROJO, BORDE, num0, num1, num2, signo, enlace, Pill } from './ccUi'
 
 // Tabla de piscinas del Resumen de producción (resumen de Estimación).
@@ -8,6 +9,7 @@ import { NAVY, GRIS, VERDE, ROJO, BORDE, num0, num1, num2, signo, enlace, Pill }
 const k = n => n == null ? '—' : n >= 10000 ? Math.round(n / 1000) + 'k' : (Math.round(n / 100) / 10).toLocaleString('es-EC') + 'k'
 const lb = n => n == null ? '—' : num0(n)
 const vacio = <span style={{ color: '#c9d3dc' }}>—</span>
+const sacos = n => num1(n / PARAM.pesoSaco)   // mismo peso de saco que Estimación
 
 const COLS = [
   { id: 'densM2', txt: 'Cam/m²', grupo: 'Siembra', title: 'Camarones sembrados por m² al inicio del ciclo', v: f => f.densM2 >= 1 ? num1(f.densM2) : f.densM2 ? <span style={{ color: '#B7791F' }} title={`Densidad cargada: ${num0(f.densHa)}/ha — parece incompleta`}>Revisar</span> : vacio },
@@ -16,14 +18,16 @@ const COLS = [
   { id: 'incSem', txt: 'Inc/sem', grupo: 'Crecimiento', title: 'Gramos que subió en la última semana', v: f => f.incSem != null ? num1(f.incSem) : vacio },
   { id: 'teoDif', txt: 'Vs teórico', grupo: 'Crecimiento', title: 'Peso real − teórico del domingo', v: f => f.teoDif != null ? <span style={{ color: f.teoDif >= 0 ? VERDE : ROJO }}>{signo(f.teoDif)}</span> : vacio },
   { id: 'producto', txt: 'Tipo', grupo: 'Alimento', v: f => f.producto || vacio, izq: true },
-  { id: 'lbHaSem', txt: 'Lb/ha/sem', grupo: 'Alimento', title: 'Libras de alimento de los últimos 7 días por hectárea', v: f => lb(f.lbHaSem) },
-  { id: 'debeMed', txt: 'Debe comer', grupo: 'Alimento', title: 'Libras por día según Estimación (escenario medio); mín y máx en el detalle', v: f => f.debe ? `${lb(f.debe.med)}/día` : vacio },
+  { id: 'lbHaDia', txt: 'Lb/ha/día', grupo: 'Alimento', title: 'Alimento de los 7 días hasta ayer ÷ hectáreas ÷ 7', v: f => f.lbHaDia != null ? num1(f.lbHaDia) : vacio },
+  { id: 'debeMed', txt: 'Debe comer', grupo: 'Alimento', title: 'Sacos por día según Estimación (escenario medio); mín y máx en el detalle', v: f => f.debe ? `${sacos(f.debe.med)} sacos/día` : vacio },
   { id: 'lbHa', txt: 'Lb/ha', grupo: 'Biomasa', v: f => lb(f.lbHa) },
   { id: 'lbHaRaleo', txt: 'Con raleo', grupo: 'Biomasa', title: 'lb/ha sumando lo que ya salió en raleos', v: f => lb(f.lbHaRaleo) },
   { id: 'bio', txt: '100 · 90 · 80%', grupo: 'Biomasa', title: 'Biomasa por consumo al 100%, 90% y 80%', v: f => f.bio ? `${k(f.bio)} · ${k(f.bio90)} · ${k(f.bio80)}` : vacio },
   { id: 'fca', txt: '100 · 90 · 80%', grupo: 'FCA', title: 'Alimento acumulado ÷ (biomasa al 100/90/80% + raleos)', v: f => f.fca ? `${num2(f.fca)} · ${num2(f.fca90)} · ${num2(f.fca80)}` : vacio },
+  { id: 'tolvas', txt: 'N°', grupo: 'Tolvas', title: 'Número de tolvas de la piscina', v: f => f.tolvas ?? vacio },
+  { id: 'bioTolva', txt: '100 · 90 · 80%', grupo: 'Tolvas', title: 'Biomasa por tolva (biomasa ÷ número de tolvas) al 100%, 90% y 80%', v: f => f.bioTolva ? `${k(f.bioTolva)} · ${k(f.bioTolva90)} · ${k(f.bioTolva80)}` : vacio },
 ]
-const GRUPOS = ['Siembra', 'Crecimiento', 'Alimento', 'Biomasa', 'FCA']
+const GRUPOS = ['Siembra', 'Crecimiento', 'Alimento', 'Biomasa', 'FCA', 'Tolvas']
 
 export default function TablaPiscinas({ filas, conFinca = false, onEstimacion, onPiscina }) {
   const [orden, setOrden] = useState({ col: conFinca ? 'finca' : 'piscina', asc: true })
@@ -40,7 +44,7 @@ export default function TablaPiscinas({ filas, conFinca = false, onEstimacion, o
 
   return (
     <div style={{ overflowX: 'auto', background: 'white', borderRadius: '10px', border: '0.5px solid ' + BORDE }}>
-      <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: conFinca ? '1200px' : '1100px' }}>
+      <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: conFinca ? '1380px' : '1280px' }}>
         <thead>
           <tr>
             <th colSpan={conFinca ? 2 : 1} />
@@ -105,9 +109,9 @@ function Detalle({ p, f }) {
       {item('Estado', <Pill tono={p.estado}>{p.motivo}</Pill>)}
       {item('Densidad inicial', f.densHa ? `${num0(f.densHa)}/ha` : '—', f.densM2 ? `${num1(f.densM2)} por m²` : null)}
       {item('Consumo acumulado', f.consAcum != null ? `${num0(f.consAcum)} lb` : '—')}
-      {item('Debe comer por día', f.debe ? `${num0(f.debe.med)} lb` : '—', f.debe ? `mín ${num0(f.debe.min)} · máx ${num0(f.debe.max)}` : null)}
-      {item('Alimento de la semana', f.cons7 != null ? `${num0(f.cons7)} lb` : '—', 'últimos 7 días, total de la piscina')}
-      {item('Tolvas', f.tolvas ?? '—', f.lbTolva != null ? `${num0(f.lbTolva)} lb por tolva al día` : 'sin número de tolvas cargado')}
+      {item('Debe comer por día', f.debe ? `${sacos(f.debe.med)} sacos` : '—', f.debe ? `mín ${sacos(f.debe.min)} · máx ${sacos(f.debe.max)}` : null)}
+      {item('Alimento de la semana', f.cons7 != null ? `${num0(f.cons7)} lb` : '—', '7 días hasta ayer, total de la piscina')}
+      {item('Alimento por tolva', f.lbTolva != null ? `${num0(f.lbTolva)} lb/día` : '—', f.tolvas ? null : 'sin número de tolvas cargado')}
       {item('Teórico (domingo)', f.teorico != null ? `${num1(f.teorico)} g` : '—', f.teoDif != null ? `${signo(f.teoDif)} g vs real` : null)}
     </div>
   )
