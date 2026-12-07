@@ -238,7 +238,6 @@ export default function CentroControl({ onAbrirFinca }) {
                           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', marginBottom: '8px' }}>
                             <span style={{ fontSize: '12px', color: GRIS }}>Piscinas de {x.nombre}</span>
                             <span style={{ display: 'flex', gap: '16px' }}>
-                              <button onClick={() => irFinca(x.id)} style={enlace}>Ver gráfico de la finca ›</button>
                               <button onClick={() => setAbiertas(s => ({ ...s, [x.id]: false }))} style={{ ...enlace, color: GRIS }}>× Cerrar</button>
                             </span>
                           </div>

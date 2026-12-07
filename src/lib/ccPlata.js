@@ -7,7 +7,8 @@ import { estimar, cfgFinca, sobrevDe, PARAM } from './estimacion.js'
 import { precioPorGramaje } from './precios.js'
 
 export const FCA_ESPERADO = 1.5
-export const MIN_COSECHA_G = 15   // por debajo no se sugiere cosechar (talla poco comercial)
+export const MIN_COSECHA_G = 15   // corte del cálculo de riesgo (cosechable pronto vs chica)
+export const MIN_RECOMENDAR_G = 20   // por debajo no se recomienda cuándo cosechar (decisión Mel 6-dic)
 export const DIAS_RIESGO = 14
 const SACO_DEF = 30.68
 const VALIDADA_VIGENTE_DIAS = 14
@@ -109,7 +110,7 @@ export function mejorVentana(pl) {
 
 // Frase de plata: "Cosecha entre hoy y 7 días; esperar 14 te cuesta ~$X" o "esperar 14 suma ~$X".
 export function frasePlata(pl, fmt = n => '$' + Math.round(n).toLocaleString('es-EC')) {
-  if (!pl || !(pl.gHoy >= MIN_COSECHA_G)) return null
+  if (!pl || !(pl.gHoy >= MIN_RECOMENDAR_G)) return null
   const v = pl.propio || pl.ventanas
   const m = mejorVentana(pl)
   const v14 = v[14]
