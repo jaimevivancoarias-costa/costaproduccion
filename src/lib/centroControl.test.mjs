@@ -1,6 +1,6 @@
 // Pruebas de las reglas del Centro de Control (acciones, resumen por finca, FCA).
 import { accionDe, resumenFinca, accionPrincipal, fraseDia, bandeja, fcaPorFinca, mediana,
-  columnaDias, alertasDensidad, pesoEntradaTipico, ventana, diasAMeta, mensajePiscina } from './centroControl.js'
+  columnaDias, alertasDensidad, pesoEntradaTipico, ventana, diasAMeta, mensajePiscina, ritmoPropio } from './centroControl.js'
 
 let fallos = 0
 const ok = (cond, msg) => { if (cond) console.log('✓', msg); else { fallos++; console.error('✗', msg) } }
@@ -70,6 +70,10 @@ ok(mensajePiscina({ estado: 'verde', peso: 27 }, proy).includes('lista para cose
 ok(mensajePiscina({ estado: 'amarillo', peso: 20 }, proy).includes('~20 días (entre 15 y 34)'), 'mensaje: días a la meta con rango')
 ok(mensajePiscina({ estado: 'gris', motivo: 'Sin peso hace 12 días' }, proy).includes('muestrear'), 'mensaje: sin peso → muestrear')
 ok(mensajePiscina({ estado: 'rojo', peso: 10 }, proy.map(r => ({ lo: 10, med: 10, hi: 10 }))).includes('no llega'), 'mensaje: no llega en 5 semanas')
+
+ok(ritmoPropio(proy, 20, 0.5)[20].med === 25, 'ritmo propio: gana la mitad de lo esperado')
+ok(mensajePiscina({ estado: 'rojo', peso: 20, desemp: 0.66 }, proy).startsWith('Crece al 66% de lo normal: a ese ritmo llega a 30 g en ~31 días; a ritmo normal, en ~20'), 'mensaje: manda el ritmo propio si crece lento')
+ok(mensajePiscina({ estado: 'rojo', peso: 20, desemp: 0.4 }, proy).includes('no llega'), 'mensaje: ritmo muy lento no llega')
 
 if (fallos) { console.error(`\n${fallos} prueba(s) fallaron`); process.exit(1) }
 console.log('\nCentro de Control: todas las pruebas pasan')

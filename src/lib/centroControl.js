@@ -143,6 +143,13 @@ export function diasAMeta(proy, meta = META_G) {
   return { med: primero('med'), rapido: primero('hi'), lento: primero('lo') }
 }
 
+// Proyección a SU ritmo: lo que la curva espera ganar × su desempeño reciente (acotado 0,3–1,5).
+export function ritmoPropio(proy, peso, desemp) {
+  const k = Math.min(1.5, Math.max(0.3, Number(desemp)))
+  const w = Number(peso)
+  return (proy || []).map(r => ({ ...r, med: w + (Number(r.med) - w) * k }))
+}
+
 // Mensaje simple para el jefe: qué hacer con esta piscina.
 export function mensajePiscina(p, proy) {
   if (!p) return ''
@@ -155,6 +162,15 @@ export function mensajePiscina(p, proy) {
   const peso = Number(p.peso)
   if (peso >= META_G - CERCA_META_G) return `Está en ${fmt1(peso)} g: lista para cosechar entre hoy y 7 días.`
   const d = diasAMeta(proy)
+  // Si viene creciendo por debajo de lo normal, manda su ritmo real (no prometer la curva).
+  if (p.desemp != null && Number(p.desemp) < 0.9) {
+    const propio = diasAMeta(ritmoPropio(proy, peso, p.desemp)).med
+    const normal = d.med != null ? `; a ritmo normal, en ~${d.med}` : ''
+    const pct = Math.round(Number(p.desemp) * 100)
+    return propio == null
+      ? `Crece al ${pct}% de lo normal: a ese ritmo no llega a ${META_G} g en 5 semanas${normal}.`
+      : `Crece al ${pct}% de lo normal: a ese ritmo llega a ${META_G} g en ~${propio} días${normal}.`
+  }
   if (d.med == null) return `A ritmo normal no llega a ${META_G} g en las próximas 5 semanas.`
   const rango = d.rapido != null && d.lento != null && d.rapido !== d.lento ? ` (entre ${d.rapido} y ${d.lento})` : ''
   return `A ritmo normal llega a ${META_G} g en ~${d.med} días${rango}.`
