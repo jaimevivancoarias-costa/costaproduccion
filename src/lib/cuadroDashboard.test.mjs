@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { claveRubro, etiquetasRubros, armarDatos, resumirPeriodo, valorSubgrupo } from './cuadroDashboard.js'
 
 // nombres repetidos por escritura
+assert.equal(claveRubro('Servicio de cuadrilla pesca y  estibas'), claveRubro('Servicio de cuadrilla estibas y pescas'))
+assert.notEqual(claveRubro('Servicio de cuadrilla pescas'), claveRubro('Servicio de cuadrilla estibas y pescas'))
 assert.equal(claveRubro('Gastos médicos planta'), claveRubro('Gastos medicos planta'))
 assert.equal(claveRubro('Inventarior inicial'), claveRubro('Inventario inicial'))
 assert.equal(claveRubro('Mejoras · transporte', 'Mejoras'), claveRubro('Transporte', 'Mejoras'))

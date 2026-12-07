@@ -852,7 +852,7 @@ function Dashboard({ fincas, esJefe, setVista }) {
   const [zona, setZona] = useState('')
   const [sel, setSel] = useState(() => new Set(activas.map(f => f.id)))
   const [anio, setAnio] = useState(() => new Date().getFullYear())
-  const [mesesSel, setMesesSel] = useState(null)   // null = todos los meses cargados
+  const [mesesSel, setMesesSel] = useState(null)   // null = solo el último mes cargado
   const [operativo, setOperativo] = useState(true)
   const [grupoSel, setGrupoSel] = useState(null)
   const [hoverG, setHoverG] = useState(null)
@@ -863,6 +863,17 @@ function Dashboard({ fincas, esJefe, setVista }) {
 
   const visibles = useMemo(() => activas.filter(f => !zona || f.zona === zona), [activas, zona])
   const idsSel = useMemo(() => visibles.filter(f => sel.has(f.id)).map(f => f.id), [visibles, sel])
+
+  // al abrir, ir al año del último Cuadro cargado (en enero aún es el año pasado)
+  useEffect(() => {
+    let vivo = true
+    ;(async () => {
+      const { data: u } = await supabase.schema('produccion').from('cuadro_mes')
+        .select('anio').in('finca_id', activas.map(f => f.id)).order('anio', { ascending: false }).limit(1)
+      if (vivo && u?.[0]?.anio) setAnio(u[0].anio)
+    })()
+    return () => { vivo = false }
+  }, [])
 
   // una sola carga del año: la usan las tarjetas, Resumen y Comparar
   useEffect(() => {
@@ -895,8 +906,8 @@ function Dashboard({ fincas, esJefe, setVista }) {
 
   const toggleFinca = id => setSel(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
   const mesesAll = data?.meses || []
-  const marcados = mesesAll.filter(m => !mesesSel || mesesSel.includes(m))
-  const meses = marcados.length ? marcados : mesesAll
+  const marcados = mesesAll.filter(m => mesesSel?.includes(m))
+  const meses = marcados.length ? marcados : mesesAll.slice(-1)
   const toggleMes = m => {
     const n = meses.includes(m) ? meses.filter(x => x !== m) : [...meses, m].sort((a, b) => a - b)
     if (n.length) setMesesSel(n)
@@ -972,7 +983,7 @@ function Dashboard({ fincas, esJefe, setVista }) {
         {mesesAll.length > 0 && (
           <span style={{ display: 'inline-flex', gap: '5px', flexWrap: 'wrap', alignItems: 'center' }}>
             <span style={{ fontSize: '11px', color: GRIS, marginRight: '2px' }}>Meses:</span>
-            <button onClick={() => setMesesSel(null)} style={chip(meses.length === mesesAll.length)}>Todos</button>
+            <button onClick={() => setMesesSel(mesesAll)} style={chip(meses.length === mesesAll.length)}>Todos</button>
             {mesesAll.map(m => <button key={m} aria-pressed={meses.includes(m)} onClick={() => toggleMes(m)} style={chip(meses.includes(m))}>{MESES[m - 1].slice(0, 3)}</button>)}
           </span>
         )}
