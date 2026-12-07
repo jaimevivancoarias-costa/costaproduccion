@@ -1,12 +1,12 @@
 // Ajustes por finca que comparten Estimación y Resumen de producción, para que las
 // dos pantallas digan lo mismo: meta de cosecha y costo ha·día del Cuadro.
-// Se guardan en este navegador (los escribe Estimación; el Resumen los lee).
+// La meta es una sola para todos (tabla meta_finca); las preferencias de costo, de este navegador.
 import { cfgFinca } from './estimacion.js'
 
 const leer = k => { try { return localStorage.getItem(k) } catch { return null } }
 
-// Meta de cosecha (g): la que se escribe en Estimación; si no hay, la de la finca.
-export const metaFinca = (fincaId, nombre) => Number(leer('metaEst|' + fincaId)) || cfgFinca(nombre).meta
+// Meta de cosecha (g): la que se escribió en Estimación (metas = { finca_id: meta_g }); si no hay, la de la finca.
+export const metaFinca = (fincaId, nombre, metas = {}) => Number(metas[fincaId]) || cfgFinca(nombre).meta
 
 // Preferencias de costo de Estimación: base 'real' | 'total' y meses a promediar.
 export const prefsCosto = fincaId => ({
