@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef, Fragment } from 'react'
 import { supabase } from '../lib/supabase'
 import { dinero } from '../lib/fechas'
+import { armarDatos, resumirPeriodo, valorSubgrupo } from '../lib/cuadroDashboard'
 
 // Cuadro presupuestal · módulo Producción (F1 + F2)
 // Hoja mensual por finca: la contadora/jefe carga todos los costos del mes y la
@@ -842,7 +843,6 @@ const GRP = [
   ['MEJORAS', 'Mejoras', '#D4537E'],
 ]
 const grpInfo = k => GRP.find(g => g[0] === k) || [k, k, '#9fb0bf']
-const PERIODOS = [[1, '1 mes'], [2, '2 meses'], [3, '3 meses'], [4, '4 meses']]
 const ZONA_LBL = { jambeli: 'Jambelí', 'jambelí': 'Jambelí', puna: 'Puná', 'puná': 'Puná' }
 const zlabel = z => ZONA_LBL[String(z || '').toLowerCase()] || (z ? z.charAt(0).toUpperCase() + z.slice(1) : z)
 
@@ -851,8 +851,8 @@ function Dashboard({ fincas, esJefe, setVista }) {
   const zonas = useMemo(() => [...new Set(activas.map(f => f.zona).filter(Boolean))], [activas])
   const [zona, setZona] = useState('')
   const [sel, setSel] = useState(() => new Set(activas.map(f => f.id)))
-  const [periodo, setPeriodo] = useState(1)
-  const [ancla, setAncla] = useState(() => { const d = new Date(); return { anio: d.getFullYear(), mes: d.getMonth() + 1 } }) // mes de referencia
+  const [anio, setAnio] = useState(() => new Date().getFullYear())
+  const [mesesSel, setMesesSel] = useState(null)   // null = todos los meses cargados
   const [operativo, setOperativo] = useState(true)
   const [grupoSel, setGrupoSel] = useState(null)
   const [hoverG, setHoverG] = useState(null)
@@ -864,59 +864,53 @@ function Dashboard({ fincas, esJefe, setVista }) {
   const visibles = useMemo(() => activas.filter(f => !zona || f.zona === zona), [activas, zona])
   const idsSel = useMemo(() => visibles.filter(f => sel.has(f.id)).map(f => f.id), [visibles, sel])
 
+  // una sola carga del año: la usan las tarjetas, Resumen y Comparar
   useEffect(() => {
     let vivo = true
     ;(async () => {
       setCargando(true)
-      if (!idsSel.length) { if (vivo) { setData({ porFinca: [], grupos: {}, sub: {}, nMeses: 0 }); setCargando(false) } return }
+      if (!idsSel.length) { if (vivo) { setData({ porFinca: {}, meses: [] }); setCargando(false) } return }
       const { data: cms } = await supabase.schema('produccion').from('cuadro_mes')
-        .select('id, finca_id, anio, mes, hadia_total, hadia_real').in('finca_id', idsSel)
-        .order('anio', { ascending: false }).order('mes', { ascending: false })
-      if (!vivo) return
-      const anclaKey = ancla.anio * 12 + ancla.mes
-      const porF = {}; (cms || []).forEach(r => { if (r.anio * 12 + r.mes <= anclaKey) (porF[r.finca_id] = porF[r.finca_id] || []).push(r) })
-      const mesIds = []
-      const porFinca = idsSel.map(fid => {
-        const rows = (porF[fid] || []).slice(0, periodo); rows.forEach(r => mesIds.push(r.id))
-        const n = rows.length, avg = c => n ? rows.reduce((s, r) => s + Number(r[c] || 0), 0) / n : 0
-        const f = visibles.find(x => x.id === fid)
-        return { id: fid, nombre: f?.nombre || '', zona: f?.zona, real: avg('hadia_real'), total: avg('hadia_total'), n }
-      })
-      let grupos = {}, sub = {}
-      if (mesIds.length) {
-        let vs = []   // paginar: con varias fincas×meses se pasa de 1000 filas
+        .select('id, finca_id, mes, hectareas, dias, hadia_total, hadia_real').in('finca_id', idsSel).eq('anio', anio)
+      const ids = (cms || []).map(c => c.id)
+      // paginar: Supabase corta a 1000 filas y cuadro_valor de muchas fincas×meses son miles
+      let vs = []
+      if (ids.length) {
         for (let from = 0; ; from += 1000) {
           const r = await supabase.schema('produccion').from('cuadro_valor')
-            .select('cuadro_mes_id, rubro_id, valor, rubro:rubro_id(grupo, nombre)').in('cuadro_mes_id', mesIds).range(from, from + 999)
+            .select('cuadro_mes_id, rubro_id, valor, rubro:rubro_id(grupo, nombre)').in('cuadro_mes_id', ids)
+            .order('cuadro_mes_id').order('rubro_id').range(from, from + 999)
           const chunk = r.data || []
           vs = vs.concat(chunk)
           if (chunk.length < 1000) break
         }
-        if (!vivo) return
-        const sv = await soloVerDe(idsSel); if (!vivo) return
-        const fincaDe = {}; (cms || []).forEach(c => { fincaDe[c.id] = c.finca_id })
-        vs.forEach(v => {
-          const g = v.rubro?.grupo; if (!g) return
-          if (sv.has(fincaDe[v.cuadro_mes_id] + ':' + v.rubro_id)) return
-          grupos[g] = (grupos[g] || 0) + Number(v.valor || 0)
-          ;(sub[g] = sub[g] || {})[v.rubro.nombre] = (sub[g][v.rubro.nombre] || 0) + Number(v.valor || 0)
-        })
       }
-      setData({ porFinca, grupos, sub, nMeses: Math.max(0, ...porFinca.map(x => x.n)) })
+      const sv = await soloVerDe(idsSel)
+      if (!vivo) return
+      setData(armarDatos(cms || [], vs, sv, g => grpInfo(g)[1]))
       setCargando(false)
     })()
     return () => { vivo = false }
-  }, [JSON.stringify(idsSel), periodo, ancla.anio, ancla.mes])
+  }, [JSON.stringify(idsSel), anio])
 
   const toggleFinca = id => setSel(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
-  const conDato = (data?.porFinca || []).filter(f => f.n > 0)
+  const mesesAll = data?.meses || []
+  const marcados = mesesAll.filter(m => !mesesSel || mesesSel.includes(m))
+  const meses = marcados.length ? marcados : mesesAll
+  const toggleMes = m => {
+    const n = meses.includes(m) ? meses.filter(x => x !== m) : [...meses, m].sort((a, b) => a - b)
+    if (n.length) setMesesSel(n)
+  }
+  const resumen = data ? resumirPeriodo(data, idsSel, meses) : { porFinca: [], grupos: {}, sub: {} }
+  const conDato = resumen.porFinca.filter(f => f.n > 0).map(f => ({ ...f, nombre: visibles.find(x => x.id === f.id)?.nombre || '' }))
+  const periodoLbl = !meses.length ? '' : meses.length === 1 ? `${MESES[meses[0] - 1]} ${anio}` : `promedio de ${meses.length} meses de ${anio}`
   const promReal = conDato.length ? conDato.reduce((s, f) => s + f.real, 0) / conDato.length : 0
   const promTotal = conDato.length ? conDato.reduce((s, f) => s + f.total, 0) / conDato.length : 0
   const rango = arr => arr.length ? `$${num2(Math.min(...arr))}–${num2(Math.max(...arr))}` : '—'
   const maxBar = Math.max(1, ...conDato.map(f => f.total))
 
   // Gasto por grupo (dona): excluye balanceado+larva si operativo.
-  const grupos = data?.grupos || {}
+  const grupos = resumen.grupos
   const segs = GRP.filter(([k]) => (operativo ? k !== 'BALANCEADO_LARVA' : true)).map(([k, l, c]) => ({ k, l, c, v: grupos[k] || 0 })).filter(s => s.v > 0.005)
   const totGasto = segs.reduce((s, x) => s + x.v, 0)
   const R = 54, C = 2 * Math.PI * R
@@ -924,14 +918,14 @@ function Dashboard({ fincas, esJefe, setVista }) {
   const arcos = segs.map(s => { const len = totGasto ? (s.v / totGasto) * C : 0; const el = { ...s, len, off: acc, pct: totGasto ? s.v / totGasto : 0 }; acc += len; return el })
   const centroG = hoverG ? arcos.find(a => a.k === hoverG) : null
 
-  const seldrill = grupoSel ? Object.entries(data?.sub?.[grupoSel] || {}).map(([n, v]) => ({ n, v })).sort((a, b) => b.v - a.v) : null
+  const seldrill = grupoSel ? Object.entries(resumen.sub[grupoSel] || {}).map(([n, v]) => ({ n, v })).sort((a, b) => b.v - a.v) : null
 
   return (
     <div style={{ fontFamily: 'Inter, system-ui, sans-serif', color: NAVY, padding: '1.4rem', background: '#eef2f6', minHeight: '100%' }}>
       <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', marginBottom: '12px' }}>
         <div>
           <h1 style={{ fontSize: '21px', fontWeight: 500, margin: '0 0 2px' }}>Cuadro presupuestal · Dashboard</h1>
-          <div style={{ fontSize: '12.5px', color: GRIS }}>{conDato.length} de {idsSel.length} fincas con datos{data?.nMeses ? ` · ${PERIODOS.find(p => p[0] === periodo)[1].toLowerCase()}` : ''}</div>
+          <div style={{ fontSize: '12.5px', color: GRIS }}>{conDato.length} de {idsSel.length} fincas con datos{periodoLbl ? ` · ${periodoLbl}` : ''}</div>
         </div>
         <span style={{ display: 'inline-flex', border: '0.5px solid ' + BORDE, borderRadius: '9px', overflow: 'hidden', fontSize: '12.5px' }}>
           <button onClick={() => setVista('finca')} style={{ padding: '7px 13px', border: 'none', cursor: 'pointer', fontFamily: 'inherit', background: 'white', color: GRIS }}>Por finca</button>
@@ -971,13 +965,17 @@ function Dashboard({ fincas, esJefe, setVista }) {
         <span style={{ width: '1px', height: '24px', background: '#e6edf3' }} />
 
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', border: '0.5px solid ' + BORDE, borderRadius: '9px', padding: '4px 7px', background: 'white' }}>
-          <button onClick={() => setAncla(a => { let y = a.anio, m = a.mes - 1; if (m < 1) { m = 12; y-- } return { anio: y, mes: m } })} style={{ border: 'none', background: 'none', cursor: 'pointer', color: GRIS, fontSize: '15px', fontFamily: 'inherit' }}>‹</button>
-          <b style={{ fontWeight: 500, minWidth: '78px', textAlign: 'center', fontSize: '12px' }}>{MESES[ancla.mes - 1].slice(0, 3)} {ancla.anio}</b>
-          <button onClick={() => setAncla(a => { let y = a.anio, m = a.mes + 1; if (m > 12) { m = 1; y++ } return { anio: y, mes: m } })} style={{ border: 'none', background: 'none', cursor: 'pointer', color: GRIS, fontSize: '15px', fontFamily: 'inherit' }}>›</button>
+          <button aria-label="Año anterior" onClick={() => { setAnio(a => a - 1); setMesesSel(null) }} style={{ border: 'none', background: 'none', cursor: 'pointer', color: GRIS, fontSize: '15px', fontFamily: 'inherit' }}>‹</button>
+          <b style={{ fontWeight: 500, minWidth: '42px', textAlign: 'center', fontSize: '12px' }}>{anio}</b>
+          <button aria-label="Año siguiente" onClick={() => { setAnio(a => a + 1); setMesesSel(null) }} style={{ border: 'none', background: 'none', cursor: 'pointer', color: GRIS, fontSize: '15px', fontFamily: 'inherit' }}>›</button>
         </span>
-        <Dropdown label="Promedio" value={(PERIODOS.find(p => p[0] === periodo) || PERIODOS[0])[1]}>
-          {PERIODOS.map(([v, l]) => <DItem key={v} on={periodo === v} onClick={() => setPeriodo(v)}>{l}</DItem>)}
-        </Dropdown>
+        {mesesAll.length > 0 && (
+          <span style={{ display: 'inline-flex', gap: '5px', flexWrap: 'wrap', alignItems: 'center' }}>
+            <span style={{ fontSize: '11px', color: GRIS, marginRight: '2px' }}>Meses:</span>
+            <button onClick={() => setMesesSel(null)} style={chip(meses.length === mesesAll.length)}>Todos</button>
+            {mesesAll.map(m => <button key={m} aria-pressed={meses.includes(m)} onClick={() => toggleMes(m)} style={chip(meses.includes(m))}>{MESES[m - 1].slice(0, 3)}</button>)}
+          </span>
+        )}
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '14px' }}>
@@ -994,7 +992,7 @@ function Dashboard({ fincas, esJefe, setVista }) {
       </div>
 
       {modoDash === 'comparar' ? (
-        <ComparaFincas visibles={visibles} idsSel={idsSel} anio={ancla.anio} />
+        <ComparaFincas visibles={visibles} idsSel={idsSel} anio={anio} data={data} cargando={cargando} meses={meses} />
       ) : cargando ? (
         <div style={{ background: 'white', border: '0.5px solid ' + BORDE, borderRadius: '12px', padding: '30px', textAlign: 'center', color: GRIS, fontSize: '13px' }}>Cargando…</div>
       ) : (<>
@@ -1037,7 +1035,7 @@ function Dashboard({ fincas, esJefe, setVista }) {
                     onMouseEnter={() => setHoverG(a.k)} onMouseLeave={() => setHoverG(null)} onClick={() => setGrupoSel(a.k)} />)}
                 </g>
                 <text x="70" y={centroG ? 64 : 68} textAnchor="middle" style={{ fontSize: '15px', fontWeight: 500, fill: NAVY }}>{centroG ? dinero(centroG.v) : dinero(totGasto)}</text>
-                <text x="70" y={centroG ? 80 : 84} textAnchor="middle" style={{ fontSize: '9px', fill: '#9fb0bf' }}>{centroG ? `${grpInfo(centroG.k)[1]} · ${Math.round(centroG.pct * 100)}%` : (operativo ? 'operativo' : 'bruto')}</text>
+                <text x="70" y={centroG ? 80 : 84} textAnchor="middle" style={{ fontSize: '9px', fill: '#9fb0bf' }}>{centroG ? `${grpInfo(centroG.k)[1]} · ${Math.round(centroG.pct * 100)}%` : meses.length > 1 ? 'prom. mensual' : operativo ? 'operativo' : 'bruto'}</text>
               </svg>
               <div style={{ fontSize: '11.5px', display: 'flex', flexDirection: 'column', gap: '6px', flex: 1, minWidth: '180px' }}>
                 {arcos.map(a => (
@@ -1080,6 +1078,8 @@ function Dashboard({ fincas, esJefe, setVista }) {
   )
 }
 
+const chip = on => ({ padding: '3px 9px', fontSize: '11.5px', fontFamily: 'inherit', borderRadius: '7px', cursor: 'pointer', border: '0.5px solid ' + (on ? AZUL : BORDE), background: on ? '#eaf2fb' : 'white', color: on ? '#185FA5' : GRIS, fontWeight: on ? 500 : 400 })
+
 function Dropdown({ label, value, children }) {
   const [open, setOpen] = useState(false)
   return (
@@ -1110,82 +1110,34 @@ const METRICAS = [['hadia_real', 'ha·día REAL'], ['hadia_total', 'ha·día TOT
 const HEAT = [['#E1F5EE', '#0F6E56'], ['#C0DD97', '#27500A'], ['#FAC775', '#854F0B'], ['#F09595', '#A32D2D'], ['#E24B4A', '#ffffff']]
 const heatColor = (v, min, max) => HEAT[max > min ? Math.min(4, Math.floor((v - min) / (max - min) * 5)) : 0]
 
-function ComparaFincas({ visibles, idsSel, anio }) {
+function ComparaFincas({ visibles, idsSel, anio, data, cargando, meses: sel }) {
   const [metrica, setMetrica] = useState('hadia_real')
-  const [data, setData] = useState(null)
-  const [cargando, setCargando] = useState(true)
-  const [mesesSel, setMesesSel] = useState([])
   const [hover, setHover] = useState(null)   // índice de mes resaltado
-  const wrapRef = useRef(null)
+  const [wrapEl, setWrapEl] = useState(null)
   const [cw, setCw] = useState(680)          // ancho real del gráfico (alto fijo)
   const [base, setBase] = useState('hadia')  // 'hadia' (÷ ha ÷ días) | 'hectarea' (÷ ha) | 'total' ($ del mes)
-  const [subSel, setSubSel] = useState(null)  // subgrupo elegido dentro de un grupo (null = todo el grupo)
+  const [subSel, setSubSel] = useState([])    // subgrupos elegidos dentro de un grupo ([] = todo el grupo)
 
   // mide el ancho del contenedor para que el SVG tenga alto fijo (no gigante)
   useEffect(() => {
-    const el = wrapRef.current
-    if (!el || typeof ResizeObserver === 'undefined') return
+    if (!wrapEl || typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(es => { for (const e of es) setCw(e.contentRect.width) })
-    ro.observe(el); setCw(el.clientWidth || 680)
+    ro.observe(wrapEl); setCw(wrapEl.clientWidth || 680)
     return () => ro.disconnect()
-  }, [cargando])
-
-  useEffect(() => {
-    let vivo = true
-    ;(async () => {
-      setCargando(true)
-      if (!idsSel.length) { if (vivo) { setData({ porFinca: {}, meses: [] }); setCargando(false) } return }
-      const { data: cms } = await supabase.schema('produccion').from('cuadro_mes')
-        .select('id, finca_id, mes, hectareas, dias, hadia_total, hadia_real').in('finca_id', idsSel).eq('anio', anio)
-      const ids = (cms || []).map(c => c.id)
-      // paginar: Supabase corta a 1000 filas y cuadro_valor de muchas fincas×meses son miles
-      let vs = []
-      if (ids.length) {
-        for (let from = 0; ; from += 1000) {
-          const r = await supabase.schema('produccion').from('cuadro_valor')
-            .select('cuadro_mes_id, rubro_id, valor, rubro:rubro_id(grupo, nombre)').in('cuadro_mes_id', ids)
-            .range(from, from + 999)
-          const chunk = r.data || []
-          vs = vs.concat(chunk)
-          if (chunk.length < 1000) break
-        }
-      }
-      const sv = await soloVerDe(idsSel)
-      if (!vivo) return
-      const byId = {}; (cms || []).forEach(c => { byId[c.id] = c })
-      const porFinca = {}
-      ;(cms || []).forEach(c => {
-        (porFinca[c.finca_id] = porFinca[c.finca_id] || {})[c.mes] = {
-          ht: Number(c.hadia_total) || 0, hr: Number(c.hadia_real) || 0,
-          ha: Number(c.hectareas) || 0, dias: Number(c.dias) || 0,
-          div: (Number(c.hectareas) || 0) * (Number(c.dias) || 0), grupos: {}, sub: {},
-        }
-      })
-      vs.forEach(v => {
-        const c = byId[v.cuadro_mes_id]; const g = v.rubro?.grupo; if (!c || !g) return
-        if (sv.has(c.finca_id + ':' + v.rubro_id)) return
-        const node = porFinca[c.finca_id]?.[c.mes]; if (!node) return
-        node.grupos[g] = (node.grupos[g] || 0) + Number(v.valor || 0)
-        const sn = v.rubro?.nombre; if (sn) (node.sub[g] = node.sub[g] || {})[sn] = (node.sub[g][sn] || 0) + Number(v.valor || 0)
-      })
-      const meses = [...new Set((cms || []).map(c => c.mes))].sort((a, b) => a - b)
-      setData({ porFinca, meses }); setMesesSel(meses); setCargando(false)
-    })()
-    return () => { vivo = false }
-  }, [JSON.stringify(idsSel), anio])
+  }, [wrapEl])
 
   if (cargando) return <div style={{ background: 'white', border: '0.5px solid ' + BORDE, borderRadius: '12px', padding: '30px', textAlign: 'center', color: GRIS, fontSize: '13px' }}>Cargando…</div>
-  const mesesAll = data?.meses || []
-  if (!idsSel.length || !mesesAll.length) return <div style={{ background: 'white', border: '0.5px solid ' + BORDE, borderRadius: '12px', padding: '30px', textAlign: 'center', color: GRIS, fontSize: '13px' }}>Elige fincas con Cuadro cargado para comparar.</div>
-  const sel = (mesesSel.length ? mesesSel : mesesAll).slice().sort((a, b) => a - b)
-  const toggleMes = m => setMesesSel(cur => { const b = cur.length ? cur : mesesAll; const n = b.includes(m) ? b.filter(x => x !== m) : [...b, m]; return n.length ? n : b })
+  if (!idsSel.length || !sel.length) return <div style={{ background: 'white', border: '0.5px solid ' + BORDE, borderRadius: '12px', padding: '30px', textAlign: 'center', color: GRIS, fontSize: '13px' }}>Elige fincas con Cuadro cargado para comparar.</div>
   const esGrupo = metrica.startsWith('g:')
   const grpSel = esGrupo ? metrica.slice(2) : null
   // subgrupos disponibles para el grupo elegido (en las fincas y meses visibles), de mayor a menor gasto
   const subStats = {}
   if (grpSel) idsSel.forEach(fid => sel.forEach(m => { const o = data.porFinca[fid]?.[m]?.sub?.[grpSel]; if (o) Object.entries(o).forEach(([k, v]) => { if (v > 0.005) subStats[k] = (subStats[k] || 0) + v }) }))
   const subsDeGrupo = Object.entries(subStats).sort((a, b) => b[1] - a[1]).map(e => e[0])
-  const subActivo = subSel && subsDeGrupo.includes(subSel) ? subSel : null
+  const subsActivos = subsDeGrupo.filter(s => subSel.includes(s))
+  const subActivo = subsActivos.length === 1 ? subsActivos[0] : null
+  const separados = subsActivos.length > 1   // una línea por subgrupo, sumando las fincas
+  const toggleSub = s => setSubSel(subsActivos.includes(s) ? subsActivos.filter(x => x !== s) : [...subsActivos, s])
   const totalM = base === 'total'   // $ del mes (como el Cuadro)
   const porHa = base === 'hectarea' // $/ha del mes
   const fmtV = v => totalM ? dinero(v) : '$' + num2(v)
@@ -1199,10 +1151,11 @@ function ComparaFincas({ visibles, idsSel, anio }) {
     const raw = subActivo ? (n.sub?.[grpSel]?.[subActivo] || 0) : (n.grupos[grpSel] || 0)
     return norm(raw, n)
   }
-  const series = idsSel.map((fid, i) => {
-    const f = visibles.find(x => x.id === fid)
-    return { fid, nombre: f?.nombre || '', color: FINCA_COLORS[i % FINCA_COLORS.length], pts: sel.map(m => valOf(fid, m)) }
-  }).filter(s => s.pts.some(v => v != null))
+  const series = (separados
+    ? subsActivos.map((s, i) => ({ fid: s, nombre: s, color: FINCA_COLORS[i % FINCA_COLORS.length], pts: sel.map(m => valorSubgrupo(data, idsSel, m, grpSel, s, base)) }))
+    : idsSel.map((fid, i) => ({ fid, nombre: visibles.find(x => x.id === fid)?.nombre || '', color: FINCA_COLORS[i % FINCA_COLORS.length], pts: sel.map(m => valOf(fid, m)) }))
+  ).filter(s => s.pts.some(v => v != null))
+  const quien = separados ? 'Subgrupo' : 'Finca'
   const todos = series.flatMap(s => s.pts).filter(v => v != null)
   const ymin = todos.length ? Math.min(...todos) : 0, ymax = todos.length ? Math.max(...todos) : 1
   const pad = (ymax - ymin) * 0.15 || 1
@@ -1219,7 +1172,7 @@ function ComparaFincas({ visibles, idsSel, anio }) {
     for (let i = 0; i < n; i++) { const d = Math.abs(px(i) - x); if (d < bd) { bd = d; best = i } }
     setHover(best)
   }
-  const metLabel = ((METRICAS.find(m => m[0] === metrica) || [])[1] || '') + (subActivo ? ' · ' + subActivo : '')
+  const metLabel = ((METRICAS.find(m => m[0] === metrica) || [])[1] || '') + (subActivo ? ' · ' + subActivo : separados ? ` · ${subsActivos.length} subgrupos` : '')
   // ranking (promedio del periodo, más barata primero) y variación del periodo (último vs primero)
   const ranking = series.map(s => {
     const def = s.pts.filter(v => v != null)
@@ -1242,7 +1195,7 @@ function ComparaFincas({ visibles, idsSel, anio }) {
         {METRICAS.map(([k, l]) => {
           const on = metrica === k
           // al elegir métrica, ajusta la base: grupos → $ del mes (miles); ha·día/real → por ha·día
-          return <button key={k} onClick={() => { setMetrica(k); setSubSel(null); setBase(k.startsWith('g:') ? 'total' : 'hadia') }} style={{ padding: '4px 10px', fontSize: '11.5px', fontFamily: 'inherit', borderRadius: '8px', cursor: 'pointer', border: '0.5px solid ' + (on ? AZUL : BORDE), background: on ? '#eaf2fb' : 'white', color: on ? '#185FA5' : GRIS, fontWeight: on ? 500 : 400 }}>{l}</button>
+          return <button key={k} onClick={() => { setMetrica(k); setSubSel([]); setBase(k.startsWith('g:') ? 'total' : 'hadia') }} style={{ padding: '4px 10px', fontSize: '11.5px', fontFamily: 'inherit', borderRadius: '8px', cursor: 'pointer', border: '0.5px solid ' + (on ? AZUL : BORDE), background: on ? '#eaf2fb' : 'white', color: on ? '#185FA5' : GRIS, fontWeight: on ? 500 : 400 }}>{l}</button>
         })}
         <span style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
           <span style={{ display: 'inline-flex', border: '0.5px solid ' + BORDE, borderRadius: '8px', overflow: 'hidden', fontSize: '11px' }}>
@@ -1257,21 +1210,15 @@ function ComparaFincas({ visibles, idsSel, anio }) {
       {esGrupo && subsDeGrupo.length > 0 && (
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginBottom: '12px', padding: '8px 10px', background: '#f6f9fb', borderRadius: '9px' }}>
           <span style={{ fontSize: '10.5px', color: '#9fb0bf', textTransform: 'uppercase', letterSpacing: '.03em', marginRight: '2px' }}>Subgrupo</span>
-          {[[null, 'Todos'], ...subsDeGrupo.map(s => [s, s])].map(([v, l]) => {
-            const on = subActivo === v || (v === null && !subActivo)
-            return <button key={l} onClick={() => setSubSel(v)} style={{ padding: '3px 9px', fontSize: '11.5px', fontFamily: 'inherit', borderRadius: '7px', cursor: 'pointer', border: '0.5px solid ' + (on ? AZUL : BORDE), background: on ? '#eaf2fb' : 'white', color: on ? '#185FA5' : GRIS, fontWeight: on ? 500 : 400 }}>{l}</button>
-          })}
+          <button onClick={() => setSubSel([])} style={chip(!subsActivos.length)}>Todos</button>
+          {subsDeGrupo.map(s => <button key={s} aria-pressed={subsActivos.includes(s)} onClick={() => toggleSub(s)} style={chip(subsActivos.includes(s))}>{s}</button>)}
+          <span style={{ flexBasis: '100%', fontSize: '10.5px', color: '#9fb0bf' }}>{separados ? 'Cada línea es un subgrupo, sumando las fincas elegidas.' : 'Marca dos o más subgrupos para compararlos entre sí.'}</span>
         </div>
       )}
-      {/* meses */}
-      <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap', marginBottom: '12px' }}>
-        <span style={{ fontSize: '11px', color: GRIS, alignSelf: 'center', marginRight: '2px' }}>Meses:</span>
-        {mesesAll.map(m => { const on = sel.includes(m); return <button key={m} onClick={() => toggleMes(m)} style={{ padding: '3px 9px', fontSize: '11px', fontFamily: 'inherit', borderRadius: '7px', cursor: 'pointer', border: '0.5px solid ' + (on ? AZUL : BORDE), background: on ? '#eaf2fb' : 'white', color: on ? '#185FA5' : GRIS, fontWeight: on ? 500 : 400 }}>{MESES[m - 1].slice(0, 3)}</button> })}
-      </div>
       {series.length === 0 ? (
         <div style={{ fontSize: '12.5px', color: GRIS, padding: '20px 0', textAlign: 'center' }}>Las fincas seleccionadas no tienen datos de “{metLabel}” en estos meses.</div>
       ) : (
-        <div ref={wrapRef} style={{ position: 'relative' }}>
+        <div ref={setWrapEl} style={{ position: 'relative' }}>
           <svg viewBox={`0 0 ${W} ${H}`} width="100%" height={H} preserveAspectRatio="none" style={{ display: 'block' }} onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
             {ticks.map((t, i) => (
               <g key={i}>
@@ -1315,7 +1262,7 @@ function ComparaFincas({ visibles, idsSel, anio }) {
           </span>
         ))}
       </div>
-      <div style={{ fontSize: '10.5px', color: '#9fb0bf', marginTop: '10px' }}>Pasa el cursor para ver el valor de cada finca. {totalM ? '“$ del mes” son los montos tal cual el Cuadro.' : porHa ? 'Por hectárea (÷ hectáreas) = gasto por ha del mes, comparable entre fincas de distinto tamaño.' : 'Por ha·día (÷ hectáreas ÷ días) para comparar fincas de distinto tamaño; usa “$ del mes” para cuadrar con el Cuadro.'}</div>
+      <div style={{ fontSize: '10.5px', color: '#9fb0bf', marginTop: '10px' }}>Pasa el cursor para ver el valor de cada {quien.toLowerCase()}. {totalM ? '“$ del mes” son los montos tal cual el Cuadro.' : porHa ? 'Por hectárea (÷ hectáreas) = gasto por ha del mes, comparable entre fincas de distinto tamaño.' : 'Por ha·día (÷ hectáreas ÷ días) para comparar fincas de distinto tamaño; usa “$ del mes” para cuadrar con el Cuadro.'}</div>
     </div>
 
     {/* RANKING */}
@@ -1328,7 +1275,7 @@ function ComparaFincas({ visibles, idsSel, anio }) {
             return (
               <div key={r.fid} style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                 <span style={{ width: '16px', color: '#9fb0bf', textAlign: 'right', fontSize: '11px' }}>{i + 1}</span>
-                <span style={{ width: '96px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.nombre}</span>
+                <span title={r.nombre} style={{ width: separados ? '190px' : '96px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.nombre}</span>
                 <span style={{ flex: 1, background: '#eef3f7', borderRadius: '5px', height: '15px', position: 'relative', minWidth: '40px' }}>
                   <span style={{ position: 'absolute', left: 0, top: 0, height: '15px', borderRadius: '5px', background: c[0], width: Math.max(3, 100 * r.avg / maxAvg) + '%' }} />
                 </span>
@@ -1340,26 +1287,26 @@ function ComparaFincas({ visibles, idsSel, anio }) {
             )
           })}
         </div>
-        <div style={{ fontSize: '10.5px', color: '#9fb0bf', marginTop: '10px' }}>De más barata (verde) a más cara (roja). La flecha = cambio del periodo (último mes vs primero).</div>
+        <div style={{ fontSize: '10.5px', color: '#9fb0bf', marginTop: '10px' }}>De menor gasto (verde) a mayor (rojo). La flecha = cambio del periodo (último mes vs primero).</div>
       </div>
     )}
 
     {/* MAPA DE CALOR */}
     {series.length > 0 && sel.length > 0 && (
       <div style={card}>
-        <div style={tit}>Mapa de calor · {metLabel} · finca × mes</div>
+        <div style={tit}>Mapa de calor · {metLabel} · {quien.toLowerCase()} × mes</div>
         <div style={{ overflowX: 'auto' }}>
-          <table style={{ borderCollapse: 'collapse', fontSize: '11.5px', width: '100%', tableLayout: 'fixed', minWidth: (108 + sel.length * 42) + 'px' }}>
+          <table style={{ borderCollapse: 'collapse', fontSize: '11.5px', width: '100%', tableLayout: 'fixed', minWidth: ((separados ? 190 : 108) + sel.length * 42) + 'px' }}>
             <thead>
               <tr style={{ color: '#9fb0bf' }}>
-                <th style={{ textAlign: 'left', padding: '4px 8px', fontWeight: 500, position: 'sticky', left: 0, background: 'white', width: '108px' }}>Finca</th>
+                <th style={{ textAlign: 'left', padding: '4px 8px', fontWeight: 500, position: 'sticky', left: 0, background: 'white', width: separados ? '190px' : '108px' }}>{quien}</th>
                 {sel.map(m => <th key={m} style={{ padding: '4px 6px', fontWeight: 500 }}>{MESES[m - 1].slice(0, 3)}</th>)}
               </tr>
             </thead>
             <tbody>
               {series.map(s => (
                 <tr key={s.fid}>
-                  <td style={{ padding: '3px 8px', whiteSpace: 'nowrap', position: 'sticky', left: 0, background: 'white' }}>{s.nombre}</td>
+                  <td title={s.nombre} style={{ padding: '3px 8px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', position: 'sticky', left: 0, background: 'white' }}>{s.nombre}</td>
                   {s.pts.map((v, i) => {
                     if (v == null) return <td key={i} style={{ padding: '7px 6px', textAlign: 'center', color: '#cdd9e5', border: '2px solid #fff' }}>—</td>
                     const c = heatColor(v, cmin, cmax)
@@ -1384,20 +1331,22 @@ function ComparaFincas({ visibles, idsSel, anio }) {
         const vals = sel.map(m => { const n = data.porFinca[fid]?.[m]; if (!n) return null; const raw = n.sub?.[grpSel]?.[s] || 0; return norm(raw, n) }).filter(v => v != null)
         return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null
       }
-      const filas = series.map(s => ({ fid: s.fid, nombre: s.nombre, vals: subsDeGrupo.map(sg => subVal(s.fid, sg)) }))
+      const columnas = subsActivos.length ? subsActivos : subsDeGrupo
+      const filas = idsSel.filter(fid => sel.some(m => data.porFinca[fid]?.[m]))
+        .map(fid => ({ fid, nombre: visibles.find(x => x.id === fid)?.nombre || '', vals: columnas.map(sg => subVal(fid, sg)) }))
       const todosC = filas.flatMap(f => f.vals).filter(v => v != null)
       const dmin = todosC.length ? Math.min(...todosC) : 0, dmax = todosC.length ? Math.max(...todosC) : 1
       const gl = (GRP.find(g => g[0] === grpSel) || [, 'grupo'])[1].toLowerCase()
       const baseLbl = totalM ? '$ del mes' : porHa ? 'por hectárea' : 'por ha·día'
       return (
         <div style={card}>
-          <div style={tit}>Desglose · {gl} · {baseLbl} · finca × subgrupo{data.nMeses || sel.length > 1 ? ' · promedio del periodo' : ''}</div>
+          <div style={tit}>Desglose · {gl} · {baseLbl} · finca × subgrupo{sel.length > 1 ? ' · promedio del periodo' : ''}</div>
           <div style={{ overflowX: 'auto' }}>
-            <table style={{ borderCollapse: 'collapse', fontSize: '11.5px', width: '100%', minWidth: (120 + subsDeGrupo.length * 72) + 'px' }}>
+            <table style={{ borderCollapse: 'collapse', fontSize: '11.5px', width: '100%', minWidth: (120 + columnas.length * 72) + 'px' }}>
               <thead>
                 <tr style={{ color: '#9fb0bf' }}>
                   <th style={{ textAlign: 'left', padding: '4px 8px', fontWeight: 500, position: 'sticky', left: 0, background: 'white' }}>Finca</th>
-                  {subsDeGrupo.map(sg => <th key={sg} style={{ padding: '4px 8px', fontWeight: 500, textAlign: 'right', whiteSpace: 'nowrap' }}>{sg}</th>)}
+                  {columnas.map(sg => <th key={sg} style={{ padding: '4px 8px', fontWeight: 500, textAlign: 'right', whiteSpace: 'nowrap' }}>{sg}</th>)}
                 </tr>
               </thead>
               <tbody>
@@ -1418,7 +1367,7 @@ function ComparaFincas({ visibles, idsSel, anio }) {
             <span>Más barato</span>
             {HEAT.map((c, i) => <span key={i} style={{ width: '18px', height: '12px', background: c[0], borderRadius: '2px' }} />)}
             <span>Más caro</span>
-            <span style={{ marginLeft: '8px' }}>Clic en un subgrupo arriba para verlo en la línea y el ranking.</span>
+            <span style={{ marginLeft: '8px' }}>Marca subgrupos arriba para verlos en el gráfico y el ranking.</span>
           </div>
         </div>
       )
