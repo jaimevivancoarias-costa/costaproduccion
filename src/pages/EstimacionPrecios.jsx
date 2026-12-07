@@ -106,7 +106,7 @@ export default function EstimacionPrecios({ precioTmp, setPrecioTmp, onGuardar, 
   const grupos = hist ? (verTodo ? hist.grupos : hist.grupos.slice(0, 8)) : []
 
   return (
-    <div style={{ padding: '1.4rem 1.5rem', maxWidth: '1280px', background: '#eef2f6', minHeight: 'calc(100vh - 56px)', color: NAVY }}>
+    <div style={{ padding: '1.4rem 1.5rem', background: '#eef2f6', minHeight: '100%', color: NAVY }}>
       {/* Encabezado como el resto de páginas: migas, título, subtítulo y acción a la derecha */}
       <div style={{ fontSize: '12.5px', color: GRIS, marginBottom: '6px' }}>
         <button onClick={onVolver} style={{ background: 'none', border: 'none', padding: 0, color: AZUL, cursor: 'pointer', fontFamily: 'inherit', fontSize: '12.5px' }}>Estimación</button> › Precios de venta
