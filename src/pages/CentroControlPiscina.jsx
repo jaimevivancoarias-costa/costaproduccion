@@ -1,7 +1,7 @@
 import { cortita } from '../lib/fechas'
 import { ventana, mensajePiscina, ritmoPropio } from '../lib/centroControl'
 import { NAVY, GRIS, VERDE, ROJO, TONO, num1, num2, num0, pct0, signo, flecha, card, titulo, enlace, Pill, dinero } from '../components/ccUi'
-import { frasePlata } from '../lib/ccPlata'
+import { frasePlata, MIN_RECOMENDAR_G } from '../lib/ccPlata'
 
 const VENTANAS = [0, 7, 14, 21]
 const k = n => n == null ? '—' : n >= 10000 ? Math.round(n / 1000) + 'k' : (Math.round(n / 100) / 10).toLocaleString('es-EC') + 'k'
@@ -27,7 +27,7 @@ export default function PanelPiscina({ p, pl, f = {}, det, onEstimacion }) {
     const e = n > 0 && esperas ? esperas[n] : null
     return { n, peso: n === 0 ? (pl?.gHoy ?? (v ? Number(v.med) : null)) : (e?.gN ?? (v ? Number(v.med) : null)), fecha: v?.fecha, venta: n === 0 ? pl?.ingHoy : e?.ingN, alimento: e?.alimento, operativo: e?.operativo, neto: e?.neto }
   })
-  const mejor = cols.filter(c => c.neto != null && c.neto > 0).sort((a, b) => b.neto - a.neto)[0]
+  const mejor = !(pl?.gHoy >= MIN_RECOMENDAR_G) ? null : cols.filter(c => c.neto != null && c.neto > 0).sort((a, b) => b.neto - a.neto)[0]
 
   // Datos de crecimiento que solo se muestran si existen.
   const extras = [

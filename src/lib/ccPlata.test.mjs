@@ -43,6 +43,7 @@ ok(plataPiscina({ p, d: { ...d, hadia_real: null }, nombreFinca: 'LANGISA', prec
 
 // Mejor ventana y frase
 ok(frasePlata({ gHoy: 10, ventanas: { 14: { neto: -5 } } }) === null, 'piscina chica: no sugiere cosechar')
+ok(frasePlata({ gHoy: 17, ventanas: { 14: { neto: -5 } } }) === null, 'menos de 20 g: no recomienda cosechar')
 const fake = { gHoy: 25, ventanas: { 7: { neto: -100 }, 14: { neto: -500 }, 21: { neto: -900 } }, propio: null }
 ok(mejorVentana(fake).n === 0 && frasePlata(fake).includes('te cuesta ~$500'), 'cosechar ya: esperar 14 cuesta')
 ok(mejorVentana({ ventanas: { 7: { neto: 300 }, 14: { neto: 800 }, 21: { neto: 600 } } }).n === 14, 'mejor ventana = mayor neto')
