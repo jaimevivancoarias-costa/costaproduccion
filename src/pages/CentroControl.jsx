@@ -213,7 +213,7 @@ export default function CentroControl({ onAbrirFinca }) {
                 <th style={th}>Piscinas</th>
                 <th style={th}>En ritmo</th>
                 <th style={th} title="Crecimiento de la última semana ÷ lo esperado a esa talla (mediana de la finca)">Desempeño</th>
-                <th style={th} title="Piscinas con peso de los últimos 10 días (sin contar las recién entradas)">Cobertura</th>
+                <th style={th} title="Piscinas con muestreo de los últimos 10 días (sin contar las recién entradas)">Muestreo al día</th>
                 <th style={th} title="FCA real de los ciclos cerrados en los últimos 6 meses (alimento ÷ biomasa producida)">FCA cerrados</th>
                 <th style={{ ...th, textAlign: 'left' }}>Acción principal</th>
               </tr></thead>
@@ -251,11 +251,6 @@ export default function CentroControl({ onAbrirFinca }) {
         </div>
       )}
 
-      <p style={{ fontSize: '11.5px', color: GRIS, margin: '10px 2px 0', lineHeight: 1.6 }}>
-        Clic en una piscina: detalle · Doble clic: abre su Estimación completa.
-        Curva = crecimiento real de sus fincas según la talla (~30 g a los 60 días de engorde). Semáforo: verde hasta 10% bajo la curva, amarillo 10–20%, rojo más de 20%; gris = faltan datos.
-        Biomasa por consumo (la de Estimación) · Debe comer = escenarios bajo/medio/alto de Estimación · FCA de la tabla = alimento ÷ (biomasa + raleos); FCA cerrados = ciclos ya cosechados.
-      </p>
     </div>
   )
 }
