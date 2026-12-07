@@ -10,6 +10,7 @@ const lb = n => n == null ? '—' : num0(n)
 const vacio = <span style={{ color: '#c9d3dc' }}>—</span>
 
 const COLS = [
+  { id: 'densM2', txt: 'cam/m²', grupo: 'Siembra', title: 'Camarones sembrados por m² al inicio del ciclo', v: f => f.densM2 ? num1(f.densM2) : vacio },
   { id: 'dias', txt: 'Días', grupo: 'Crecimiento', v: f => f.dias ?? vacio },
   { id: 'peso', txt: 'Peso', grupo: 'Crecimiento', v: f => f.peso != null ? `${num1(f.peso)} g` : vacio },
   { id: 'incSem', txt: 'Inc/sem', grupo: 'Crecimiento', title: 'Gramos que subió en la última semana', v: f => f.incSem != null ? num1(f.incSem) : vacio },
@@ -20,10 +21,9 @@ const COLS = [
   { id: 'lbHa', txt: 'lb/ha', grupo: 'Biomasa', v: f => lb(f.lbHa) },
   { id: 'lbHaRaleo', txt: 'con raleo', grupo: 'Biomasa', title: 'lb/ha sumando lo que ya salió en raleos', v: f => lb(f.lbHaRaleo) },
   { id: 'bio', txt: '100 · 90 · 80%', grupo: 'Biomasa', title: 'Biomasa por consumo al 100%, 90% y 80%', v: f => f.bio ? `${k(f.bio)} · ${k(f.bio90)} · ${k(f.bio80)}` : vacio },
-  { id: 'cam', txt: 'cam/m² 100 · 90 · 80%', grupo: 'Biomasa', title: 'Camarones vivos por m² (biomasa ÷ peso de hoy) al 100%, 90% y 80%', v: f => f.cam ? `${num1(f.cam)} · ${num1(f.cam90)} · ${num1(f.cam80)}` : vacio },
   { id: 'fca', txt: '100 · 90 · 80%', grupo: 'FCA', title: 'Alimento acumulado ÷ (biomasa al 100/90/80% + raleos)', v: f => f.fca ? `${num2(f.fca)} · ${num2(f.fca90)} · ${num2(f.fca80)}` : vacio },
 ]
-const GRUPOS = ['Crecimiento', 'Alimento', 'Biomasa', 'FCA']
+const GRUPOS = ['Siembra', 'Crecimiento', 'Alimento', 'Biomasa', 'FCA']
 
 export default function TablaPiscinas({ filas, conFinca = false, onEstimacion, onPiscina }) {
   const [orden, setOrden] = useState({ col: conFinca ? 'finca' : 'piscina', asc: true })
@@ -40,7 +40,7 @@ export default function TablaPiscinas({ filas, conFinca = false, onEstimacion, o
 
   return (
     <div style={{ overflowX: 'auto', background: 'white', borderRadius: '10px', border: '0.5px solid ' + BORDE }}>
-      <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: conFinca ? '1260px' : '1160px' }}>
+      <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: conFinca ? '1200px' : '1100px' }}>
         <thead>
           <tr>
             <th colSpan={conFinca ? 2 : 1} />
