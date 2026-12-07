@@ -987,11 +987,8 @@ export default function Estimacion({ finca, esJefe, nombre }) {
 
   // Herramientas › Precios: página propia (precios vigentes + historial), no un bloque más.
   if (editPrecio && precioTmp) return (
-    <div>
-      {aviso && <div style={{ borderRadius: '10px', padding: '11px 14px', fontSize: '13px', marginBottom: '12px', background: aviso.tipo === 'ok' ? '#E1F5EE' : '#FBEAEA', color: aviso.tipo === 'ok' ? '#0F6E56' : '#8A2F2E' }}>{aviso.texto}</div>}
-      <EstimacionPrecios precioTmp={precioTmp} setPrecioTmp={setPrecioTmp} onGuardar={guardarPrecios}
-        onVolver={() => { setEditPrecio(false); setAviso(null) }} gPrev={(fila && fila.gramaje) || 28} puedeEditar={finca.rol === 'jefe' || esJefe} />
-    </div>
+    <EstimacionPrecios precioTmp={precioTmp} setPrecioTmp={setPrecioTmp} onGuardar={guardarPrecios} aviso={aviso}
+      onVolver={() => { setEditPrecio(false); setAviso(null) }} gPrev={(fila && fila.gramaje) || 28} puedeEditar={finca.rol === 'jefe' || esJefe} />
   )
 
   return (
