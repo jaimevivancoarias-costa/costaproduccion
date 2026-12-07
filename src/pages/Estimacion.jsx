@@ -773,7 +773,7 @@ export default function Estimacion({ finca, esJefe, nombre }) {
   const ccProy = (ccDet || []).filter(r => r.tipo === 'proy').sort((a, b) => a.fecha < b.fecha ? -1 : 1)
   const ccCurva = (ccDet || []).filter(r => r.tipo === 'curva').map(r => ({ dia: r.dia, g: Number(r.med) }))
   const ccDias = ccEval && ccProy.length
-    ? (Number(cc.desemp) < 0.9 ? diasAMeta(ritmoPropio(ccProy, cc.peso, cc.desemp), meta).med : diasAMeta(ccProy, meta).med)
+    ? (cc.desemp != null && Number(cc.desemp) < 0.9 ? diasAMeta(ritmoPropio(ccProy, cc.peso, cc.desemp), meta).med : diasAMeta(ccProy, meta).med)
     : null
   const diasRest = ccDias != null ? ccDias : est ? Math.max(0, est.diasProyectados - fila.dias) : 0
   const diaLlega = fila ? fila.dias + diasRest : 0
