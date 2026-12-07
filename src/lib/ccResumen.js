@@ -66,6 +66,10 @@ export function filaPiscina({ p, d, x, pl }) {
     debe = { min: bio * e.plan.BAJO.tasaDia / 100, med: bio * e.plan.MEDIO.tasaDia / 100, max: bio * e.plan.ALTO.tasaDia / 100 }
   }
   const alim = Number(d?.alim_lb) || 0
+  // FCA y camarones por m² a 100/90/80% de la biomasa (animales = biomasa ÷ peso de hoy).
+  const fcaA = pct => bio ? alim / (bio * pct + raleo) : null
+  const gHoy = Number(pl?.gHoy) > 0 ? Number(pl.gHoy) : Number(p.peso)
+  const camA = pct => bio && ha && gHoy > 0 ? bio * pct * 453.592 / gHoy / (ha * 10000) : null
   return {
     dias: p.dias, peso: p.peso != null ? Number(p.peso) : null, incSem: p.crec_sem != null ? Number(p.crec_sem) : null,
     teorico: p.teorico != null ? Number(p.teorico) : null, teoDif: p.teorico_dif != null ? Number(p.teorico_dif) : null,
@@ -73,7 +77,8 @@ export function filaPiscina({ p, d, x, pl }) {
     bio, bio90: bio ? bio * 0.9 : null, bio80: bio ? bio * 0.8 : null,
     lbHa: bio && ha ? bio / ha : null, lbHaRaleo: bio && ha ? (bio + raleo) / ha : null,
     lbHaSem: cons7 != null && ha ? cons7 / ha : null,
-    fca: bio ? alim / (bio + raleo) : null,
+    fca: fcaA(1), fca90: fcaA(0.9), fca80: fcaA(0.8),
+    cam: camA(1), cam90: camA(0.9), cam80: camA(0.8),
     densHa: Number(p.densidad_ini) || null, densM2: Number(p.densidad_ini) ? Number(p.densidad_ini) / 10000 : null,
     tolvas, lbTolva: tolvas && cons7 != null ? cons7 / 7 / tolvas : null,
   }

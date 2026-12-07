@@ -36,6 +36,8 @@ ok(Math.abs(f.fca - 104940 / 79000) < 1e-9, 'FCA = alimento ÷ (biomasa + raleos
 ok(f.bio90 === 70200 && f.bio80 === 62400, 'biomasa al 90 y 80%')
 ok(Math.abs(f.densM2 - 26.4149) < 1e-9 && Math.abs(f.lbTolva - 18150 / 7 / 24) < 1e-9, 'densidad por m² y lb por tolva')
 ok(f.debe && f.debe.min < f.debe.med && f.debe.med < f.debe.max, 'debe comer: mín < medio < máx')
+ok(Math.abs(f.fca90 - 104940 / (78000 * 0.9 + 1000)) < 1e-9 && f.fca80 > f.fca90, 'FCA al 90 y 80%')
+ok(Math.abs(f.cam - 78000 * 453.592 / 18.17 / 128000) < 1e-9 && Math.abs(f.cam80 - f.cam * 0.8) < 1e-9, 'camarones por m² al 100 y 80%')
 ok(filaPiscina({ p, d, x: null, pl: null }).bio === null, 'sin plata → sin biomasa')
 
 const o = ordenar([{ p: { piscina: 'P10' }, f: { peso: null } }, { p: { piscina: 'P2' }, f: { peso: 20 } }, { p: { piscina: 'P1' }, f: { peso: 10 } }], 'peso')
