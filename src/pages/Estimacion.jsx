@@ -7,6 +7,7 @@ import { construirDias, nivelCambio as nivelCambioDe, planVsEjecutado } from '..
 import { diasAMeta, ritmoPropio } from '../lib/centroControl'
 import { plataPiscina } from '../lib/ccPlata'
 import { TablaCosecha } from './CentroControlPiscina'
+import EstimacionPrecios from './EstimacionPrecios'
 import { precioPorGramaje, ENT_TALLAS, COLA_TALLAS, ENT_LISTA_DEF, COLA_LISTA_DEF, REND_ENTERO_DEF, REND_COLA_DEF, CV_DEF } from '../lib/precios'
 
 const NAVY = '#022847', AZUL = '#0D6CB0', BORDE = '#dce6ef', GRIS = '#7d8fa0'
@@ -274,7 +275,7 @@ export default function Estimacion({ finca, esJefe, nombre }) {
   const [ccDe, setCcDe] = useState({})    // cicloId -> fila de fn_cc_piscinas (curva real, igual que el Resumen)
   const [ccDet, setCcDet] = useState(null) // detalle de la piscina elegida: curva y proyección
   const [ccPlata, setCcPlata] = useState({}) // cicloId -> fila de fn_cc_plata (para la tabla Hoy/7/14/21, igual que el Resumen)
-  const [pest, setPest] = useState('biomasa') // pestaña de la vista por piscina: biomasa | plan | rentabilidad
+  const [pest, setPest] = useState('biomasa') // pestaña de la vista por piscina: biomasa (+ plan) | rentabilidad
   const [rentDet, setRentDet] = useState(false) // detalle grande de rentabilidad (colapsado)
   const [ventanaDias, setVentanaDias] = useState(14) // ventana de consumo oficial: 7 | 14 | 21 (plano, incluye ayunos)
   const [pendiente, setPendiente] = useState({}) // cicloId -> solicitud pendiente de aprobación (esta semana)
@@ -670,10 +671,14 @@ export default function Estimacion({ finca, esJefe, nombre }) {
   async function guardarTolvas() {
     const n = parseInt(tolvasTxt, 10)
     if (!isFinite(n) || n < 0) { setEditTolvas(false); return }
-    const { error } = await supabase.schema('produccion').from('piscina').update({ tolvas: n }).eq('id', fila.piscinaId)
+    // La tabla piscina no se edita directo (RLS): fn_guardar_tolvas valida jefe + finca
+    // y devuelve lo que quedó guardado. Con eso refrescamos la pantalla.
+    const { data, error } = await supabase.schema('produccion').rpc('fn_guardar_tolvas', { p_piscina: fila.piscinaId, p_tolvas: n })
     if (error) { setAviso({ tipo: 'error', texto: msgError(error, 'guardar las tolvas') }); return }
-    setCiclos(cs => cs.map(c => c.cicloId === sel ? { ...c, tolvas: n } : c))
+    const guardadas = data != null ? Number(data) : null
+    setCiclos(cs => cs.map(c => c.piscinaId === fila.piscinaId ? { ...c, tolvas: guardadas } : c))
     setEditTolvas(false)
+    setAviso({ tipo: 'ok', texto: `Tolvas guardadas: ${guardadas}. Ya salen en el Resumen de producción.` })
   }
   // Aplica la celda activa vía la función aplicar_escenario (una sola transacción:
   // valida rol+finca+motivo, marca el activo como reemplazado e inserta el nuevo).
@@ -784,12 +789,13 @@ export default function Estimacion({ finca, esJefe, nombre }) {
       ...COLA_TALLAS.map((et, i) => ({ tipo: 'cola', orden: i, etiqueta: et, precio: Number(t.colaLista[i]) || 0, actualizado_por: userId, actualizado_en: ahora })),
     ]
     const { error } = await supabase.schema('produccion').from('precio_camaron').upsert(filas, { onConflict: 'tipo,orden' })
-    if (error) { setAviso({ tipo: 'error', texto: msgError(error, 'guardar los precios') }); return }
+    if (error) { setAviso({ tipo: 'error', texto: msgError(error, 'guardar los precios') }); return false }
     for (const [clave, valor] of [['rend_entero', t.rendEntero], ['rend_cola', t.rendCola], ['cv_talla', t.cv]]) {
       await supabase.schema('produccion').from('parametro').update({ valor: Number(valor), actualizado_en: ahora }).eq('clave', clave)
     }
     setPrecioOpts({ enteroLista: t.enteroLista.map(Number), colaLista: t.colaLista.map(Number), rendEntero: Number(t.rendEntero), rendCola: Number(t.rendCola), cv: Number(t.cv) })
-    setEditPrecio(false); setAviso({ tipo: 'ok', texto: 'Precios de venta actualizados.' })
+    setAviso({ tipo: 'ok', texto: 'Precios de venta actualizados. El cambio quedó en el historial.' })
+    return true
   }
   // Curva real: estado, días a la meta (a su ritmo si crece lento) y curva esperada.
   const cc = fila ? ccDe[fila.cicloId] : null
@@ -977,6 +983,15 @@ export default function Estimacion({ finca, esJefe, nombre }) {
   const bioTxt = bm ? (bm.difPct <= 0.15 ? `la biomasa es consistente (dif. ${Math.round(bm.difPct * 100)}%)` : `la biomasa difiere ${Math.round(bm.difPct * 100)}% entre consumo y densidad`) : ''
   const porQueTxt = est ? `Está ${est.atrasoProyectado <= 0 ? num1(Math.abs(est.atrasoProyectado)) + ' días adelantada' : num1(est.atrasoProyectado) + ' días atrasada'}, ${bioTxt}, y el FCR ${num2(est.fcrParcial)} ${est.fcrParcial <= est.fcrMax ? 'está por debajo del' : 'supera el'} máximo ${num2(est.fcrMax)}.` : ''
 
+  // Herramientas › Precios: página propia (precios vigentes + historial), no un bloque más.
+  if (editPrecio && precioTmp) return (
+    <div>
+      {aviso && <div style={{ borderRadius: '10px', padding: '11px 14px', fontSize: '13px', marginBottom: '12px', background: aviso.tipo === 'ok' ? '#E1F5EE' : '#FBEAEA', color: aviso.tipo === 'ok' ? '#0F6E56' : '#8A2F2E' }}>{aviso.texto}</div>}
+      <EstimacionPrecios precioTmp={precioTmp} setPrecioTmp={setPrecioTmp} onGuardar={guardarPrecios}
+        onVolver={() => { setEditPrecio(false); setAviso(null) }} gPrev={(fila && fila.gramaje) || 28} puedeEditar={finca.rol === 'jefe' || esJefe} />
+    </div>
+  )
+
   return (
     <div style={{ fontFamily: 'Inter, system-ui, sans-serif', color: NAVY, padding: '1.4rem', background: '#eef2f6', minHeight: '100%' }}>
       <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', marginBottom: '14px' }}>
@@ -1023,7 +1038,7 @@ export default function Estimacion({ finca, esJefe, nombre }) {
                 <div style={{ position: 'absolute', top: 'calc(100% + 5px)', right: 0, zIndex: 41, background: 'white', border: '0.5px solid ' + BORDE, borderRadius: '10px', boxShadow: '0 8px 24px rgba(2,40,71,.12)', padding: '5px', minWidth: '184px' }}>
                   {[
                     ...(finca.rol === 'jefe' ? [
-                      ['Precios', 'Lista de precios de venta (entero/cola)', abrirPrecios],
+                      ['Precios de venta', 'Precios vigentes e historial', () => { setAviso(null); abrirPrecios() }],
                     ] : []),
                     ...(esJefe ? [[diag ? 'Ocultar diagnóstico' : 'Diagnóstico', 'Ventana de consumo actual vs ponderada', () => setDiag(d => !d)]] : []),
                   ].map(([lbl, sub, fn]) => (
@@ -1043,43 +1058,6 @@ export default function Estimacion({ finca, esJefe, nombre }) {
       {aviso && <div style={{ borderRadius: '10px', padding: '11px 14px', fontSize: '13px', marginBottom: '12px', background: aviso.tipo === 'ok' ? '#E1F5EE' : '#FBEAEA', color: aviso.tipo === 'ok' ? '#0F6E56' : '#8A2F2E' }}>{aviso.texto}</div>}
 
 
-      {editPrecio && precioTmp && (() => {
-        const setArr = (campo, i, v) => setPrecioTmp(p => { const a = p[campo].slice(); a[i] = v; return { ...p, [campo]: a } })
-        const gPrev = (fila && fila.gramaje) || 28
-        const pv = precioPorGramaje(gPrev, { enteroLista: precioTmp.enteroLista.map(Number), colaLista: precioTmp.colaLista.map(Number), rendEntero: Number(precioTmp.rendEntero), rendCola: Number(precioTmp.rendCola), cv: Number(precioTmp.cv) })
-        const miniInp = { ...inp, width: '72px', padding: '5px 8px', fontSize: '12px' }
-        return (
-        <div style={{ background: 'white', border: '0.5px solid ' + BORDE, borderRadius: '12px', padding: '14px 16px', marginBottom: '12px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-            <div style={{ fontSize: '14px', fontWeight: 500 }}>Precios de venta</div>
-            <button onClick={() => setEditPrecio(false)} style={{ ...inp, cursor: 'pointer', padding: '5px 10px', color: GRIS }}>Cerrar</button>
-          </div>
-          <div style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', marginBottom: '12px' }}>
-            {[['rendEntero', 'Rend. entero'], ['rendCola', 'Rend. cola'], ['cv', 'Dispersión (CV)']].map(([k, l]) => (
-              <label key={k} style={{ fontSize: '12px', color: GRIS, display: 'inline-flex', alignItems: 'center', gap: '6px' }}>{l} <input type="number" step="0.01" value={precioTmp[k]} onChange={e => setPrecioTmp(p => ({ ...p, [k]: e.target.value }))} style={miniInp} /></label>
-            ))}
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
-            <div>
-              <div style={titMini}>Entero · $/kg por pz/kg</div>
-              {ENT_TALLAS.map((et, i) => (
-                <div key={et} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '3px 0', fontSize: '12px' }}><span style={{ color: GRIS }}>{et}</span><input type="number" step="0.01" aria-label={`Precio entero ${et} en dólares por kg`} value={precioTmp.enteroLista[i]} onChange={e => setArr('enteroLista', i, e.target.value)} style={miniInp} /></div>
-              ))}
-            </div>
-            <div>
-              <div style={titMini}>Cola · $/lb por pz/lb</div>
-              {COLA_TALLAS.map((et, i) => (
-                <div key={et} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '3px 0', fontSize: '12px' }}><span style={{ color: GRIS }}>{et}</span><input type="number" step="0.01" aria-label={`Precio cola ${et} en dólares por libra`} value={precioTmp.colaLista[i]} onChange={e => setArr('colaLista', i, e.target.value)} style={miniInp} /></div>
-              ))}
-            </div>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '12px', flexWrap: 'wrap' }}>
-            <button onClick={guardarPrecios} style={btnAzul}>Guardar precios</button>
-            <span style={{ fontSize: '11.5px', color: '#9fb0bf' }}>A {num1(gPrev)} g: entero <b style={{ color: NAVY, fontWeight: 500 }}>{dinero(pv.entero)}/lb</b> · cola <b style={{ color: NAVY, fontWeight: 500 }}>{dinero(pv.cola)}/lb</b> · conviene <b style={{ color: NAVY, fontWeight: 500 }}>{pv.conviene}</b></span>
-          </div>
-        </div>
-        )
-      })()}
 
       {bandeja && Object.keys(pendiente).length > 0 && (
         <div style={{ background: 'white', border: '0.5px solid ' + BORDE, borderRadius: '12px', padding: '14px 16px', marginBottom: '12px' }}>
@@ -1236,7 +1214,7 @@ export default function Estimacion({ finca, esJefe, nombre }) {
 
         {/* Pestañas: no se quita nada, solo se ordena */}
         <div role="tablist" style={{ display: 'flex', gap: '4px', borderBottom: '0.5px solid ' + BORDE, marginBottom: '14px' }}>
-          {[['biomasa', 'Biomasa'], ['plan', 'Plan de alimentación'], ['rentabilidad', 'Rentabilidad']].map(([k, l]) => (
+          {[['biomasa', 'Biomasa y plan de alimentación'], ['rentabilidad', 'Rentabilidad']].map(([k, l]) => (
             <button key={k} type="button" role="tab" aria-selected={pest === k} onClick={() => setPest(k)}
               style={{ padding: '9px 14px', fontSize: '13px', fontFamily: 'inherit', background: 'none', border: 'none', borderBottom: '2px solid ' + (pest === k ? AZUL : 'transparent'), color: pest === k ? AZUL : GRIS, fontWeight: pest === k ? 500 : 400, cursor: 'pointer', marginBottom: '-0.5px' }}>{l}</button>
           ))}
@@ -1418,7 +1396,7 @@ export default function Estimacion({ finca, esJefe, nombre }) {
         </div>
         )}
 
-        {pest === 'plan' && (<>
+        {pest === 'biomasa' && (<>
         {/* Plan de alimentación + matriz de escenarios */}
         <Caja>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', marginBottom: '14px' }}>

@@ -613,6 +613,8 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
     const lv = larva === '' || larva == null ? null : Math.round(Number(String(larva).replace(/[.,]/g, '')))
     const gr = gramaje === '' || gramaje == null ? null : Number(String(gramaje).replace(',', '.'))
     if (lv !== null && !(lv > 0)) { setAviso({ tipo: 'error', texto: 'La larva debe ser un número mayor que cero.' }); return }
+    // Freno: se llegó a guardar la larva en miles (1395 en vez de 1.395.000) y eso daña densidad, sobrevivencia y biomasa.
+    if (lv !== null && lv < 10000) { setAviso({ tipo: 'error', texto: `La larva va en animales, no en miles: ¿quisiste poner ${(lv * 1000).toLocaleString('es-EC')}?` }); return }
     if (gr !== null && !(gr >= 0)) { setAviso({ tipo: 'error', texto: 'El gramaje no es válido.' }); return }
     if (!fecha) { setAviso({ tipo: 'error', texto: 'Falta la fecha de siembra.' }); return }
     if (fecha > hoyISO()) { setAviso({ tipo: 'error', texto: 'La siembra no puede ser una fecha futura.' }); return }
