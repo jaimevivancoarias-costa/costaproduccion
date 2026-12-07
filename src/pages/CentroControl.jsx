@@ -225,8 +225,8 @@ export default function CentroControl({ onAbrirFinca }) {
                   const on = !!abiertas[x.id]
                   return (
                     <Fragment key={x.id}>
-                      <tr onClick={() => setAbiertas(s => ({ ...s, [x.id]: !on }))} style={{ cursor: 'pointer', background: on ? '#e3eef8' : 'white' }}>
-                        <td style={{ ...td, textAlign: 'left', paddingLeft: '18px', fontWeight: 500, color: on ? AZUL : NAVY }}>
+                      <tr onClick={() => setAbiertas(s => ({ ...s, [x.id]: !on }))} style={{ cursor: 'pointer', background: 'white' }}>
+                        <td style={{ ...td, textAlign: 'left', paddingLeft: '18px', fontWeight: 500, color: NAVY }}>
                           <span style={{ display: 'inline-block', width: '14px', color: GRIS, fontSize: '10px' }}>{on ? '▾' : '▸'}</span>{x.nombre}
                         </td>
                         <td style={td}>{x.r.total}</td>
@@ -237,7 +237,7 @@ export default function CentroControl({ onAbrirFinca }) {
                         <td style={{ ...td, textAlign: 'left' }}><Pill tono={ap.tipo ? ACCIONES[ap.tipo].col : 'verde'}>{ap.txt}</Pill></td>
                       </tr>
                       {on && (
-                        <tr><td colSpan={7} style={{ padding: '12px 14px 16px', background: '#f1f4f7', borderBottom: '1.5px solid ' + AZUL }}>
+                        <tr><td colSpan={7} style={{ padding: '14px 18px 32px', background: 'white' }}>
                           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', marginBottom: '8px' }}>
                             <span style={{ fontSize: '12px', color: GRIS }}>Piscinas de {x.nombre}</span>
                             <span style={{ display: 'flex', gap: '16px' }}>
