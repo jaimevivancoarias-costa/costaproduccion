@@ -14,6 +14,7 @@ export function AuthProvider({ children }) {
   const [fincas, setFincas] = useState([])
   const [esJefe, setEsJefe] = useState(false)
   const [esJefeGlobal, setEsJefeGlobal] = useState(false)
+  const [sinCuadro, setSinCuadro] = useState(false)
   const [cargando, setCargando] = useState(true)
 
   useEffect(() => {
@@ -73,7 +74,7 @@ export function AuthProvider({ children }) {
     const { data } = await supabase
       .schema('produccion')
       .from('usuario_finca')
-      .select('rol, finca_id, finca:finca_id (id, codigo, nombre, activa, zona)')
+      .select('*, finca:finca_id (id, codigo, nombre, activa, zona)')
 
     const filas = data || []
     // El jefe GLOBAL (rol 'jefe', finca_id nulo) ve las 11 fincas.
@@ -84,6 +85,8 @@ export function AuthProvider({ children }) {
     // la lista de fincas se queda acotada (rama de abajo).
     const contadora = filas.some(f => f.rol === 'contador')
     setEsJefe(jefe || contadora)
+    // Hay usuarios que ven todo menos el Cuadro y el Dashboard presupuestal.
+    setSinCuadro(filas.some(f => f.sin_cuadro))
     setEsJefeGlobal(jefe)   // solo el jefe global gestiona el catálogo
 
     // El jefe se registra con una sola fila de finca_id nulo, que
@@ -128,10 +131,11 @@ export function AuthProvider({ children }) {
     setFincas([])
     setEsJefe(false)
     setEsJefeGlobal(false)
+    setSinCuadro(false)
   }
 
   return (
-    <AuthContext.Provider value={{ user, nombre, fincas, esJefe, esJefeGlobal, cargando, login, logout }}>
+    <AuthContext.Provider value={{ user, nombre, fincas, esJefe, esJefeGlobal, sinCuadro, cargando, login, logout }}>
       {children}
     </AuthContext.Provider>
   )
