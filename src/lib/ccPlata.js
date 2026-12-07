@@ -65,12 +65,13 @@ export function esperar({ p, d, bio, n, propio = false, precioOpts, haDia }) {
 }
 
 // Todo lo de plata de una piscina.
-export function plataPiscina({ p, d, nombreFinca, precioOpts, hoy }) {
+export function plataPiscina({ p, d, nombreFinca, precioOpts, hoy, haDiaCuadro = null }) {
   if (!p || !d) return null
   const b = biomasaHoy(p, d, nombreFinca, hoy)
   if (!b) return null
   const cfg = cfgFinca(nombreFinca)
-  const haDia = Number(d.hadia_real) > 0 ? Number(d.hadia_real) : cfg.costoHaDia
+  // ha·día: el mismo de Estimación (Cuadro, promedio de meses) si llega; si no, el último mes; si no, respaldo.
+  const haDia = haDiaCuadro && Number(haDiaCuadro.valor) > 0 ? Number(haDiaCuadro.valor) : Number(d.hadia_real) > 0 ? Number(d.hadia_real) : cfg.costoHaDia
   const ha = Number(p.hectareas) || 0
   const gHoy = pesoHoy(p, d)
   const bio = b.fuente === 'validada' ? b.lb : aHoy(b.lb, Number(p.peso), gHoy)
@@ -94,7 +95,7 @@ export function plataPiscina({ p, d, nombreFinca, precioOpts, hoy }) {
     riesgo = DIAS_RIESGO * (1 - k) * haDia * ha
   }
   return {
-    bio, gHoy, fuente: b.fuente, haDia, haDiaMes: d.hadia_mes, precio, ingHoy, costo, utilidadHoy: ingHoy - costo,
+    bio, bioEst: b.lb, gHoy, fuente: b.fuente, haDia, haDiaMes: haDiaCuadro ? haDiaCuadro.etiqueta : d.hadia_mes, precio, ingHoy, costo, utilidadHoy: ingHoy - costo,
     ventanas, propio: lento ? propio : null, riesgo,
   }
 }

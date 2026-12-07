@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react'
 import { supabase } from '../lib/supabase'
 import { cortita } from '../lib/fechas'
-import { accionPrincipal, ACCIONES, META_G, pesoEntradaTipico, mediana, ritmoPropio } from '../lib/centroControl'
+import { accionPrincipal, ACCIONES, pesoEntradaTipico, mediana, ritmoPropio } from '../lib/centroControl'
 import GraficoCrecimiento from '../components/GraficoCrecimiento'
 import TablaPiscinas from '../components/ccTablaPiscinas'
 import PanelPiscina from './CentroControlPiscina'
@@ -48,6 +48,9 @@ export default function CentroControlFinca({ finca, fca, plata = {}, filas = [],
 
   const de = t => (det || []).filter(x => x.tipo === t).sort((a, b) => a.fecha < b.fecha ? -1 : 1)
   const muestreos = de('muestreo'), teoricos = de('teorico'), curva = de('curva'), proy = de('proy')
+  const meta = Number((p || ps[0])?.meta) || 30
+  // La proyección se dibuja hasta pasar la meta (no los 70 días completos).
+  const hastaMeta = arr => { const i = arr.findIndex(x => Number(x.med) >= meta); return i < 0 ? arr : arr.slice(0, i + 1) }
   const lento = p && p.desemp != null && Number(p.desemp) < 0.9 && p.peso != null
 
   // Las demás piscinas: su último peso (tenue cuando hay una elegida; clic = elegirla).
@@ -58,8 +61,8 @@ export default function CentroControlFinca({ finca, fca, plata = {}, filas = [],
   }))
   const lineas = p && det ? [
     { pts: muestreos.map(m => ({ x: m.dia, y: Number(m.peso) })), color: NAVY },
-    ...(proy.length && p.peso != null ? [{ pts: [{ x: p.dias_peso, y: Number(p.peso) }, ...proy.map(x => ({ x: x.dia, y: Number(x.med) }))], color: VERDE, dash: '6 4' }] : []),
-    ...(lento && proy.length ? [{ pts: [{ x: p.dias_peso, y: Number(p.peso) }, ...ritmoPropio(proy, p.peso, p.desemp).map(x => ({ x: x.dia, y: Number(x.med) }))], color: ROJO, dash: '3 4', ancho: 1.6 }] : []),
+    ...(proy.length && p.peso != null ? [{ pts: [{ x: p.dias_peso, y: Number(p.peso) }, ...hastaMeta(proy).map(x => ({ x: x.dia, y: Number(x.med) }))], color: VERDE, dash: '6 4' }] : []),
+    ...(lento && proy.length ? [{ pts: [{ x: p.dias_peso, y: Number(p.peso) }, ...hastaMeta(ritmoPropio(proy, p.peso, p.desemp)).map(x => ({ x: x.dia, y: Number(x.med) }))], color: ROJO, dash: '3 4', ancho: 1.6 }] : []),
   ] : []
   const puntosSel = p && det ? [
     ...muestreos.map(m => ({ x: m.dia, y: Number(m.peso), color: NAVY, title: `${p.piscina} · ${num1(m.peso)} g · ${cortita(m.fecha)} · día ${m.dia}` })),
@@ -101,7 +104,7 @@ export default function CentroControlFinca({ finca, fca, plata = {}, filas = [],
             </>}
           </span>
         </div>
-        <GraficoCrecimiento banda={bandaVer} lineas={lineas} puntos={[...otros, ...puntosSel]} meta={META_G} hoyX={p ? p.dias : undefined} />
+        <GraficoCrecimiento banda={bandaVer} lineas={lineas} puntos={[...otros, ...puntosSel]} meta={meta} hoyX={p ? p.dias : undefined} />
       </div>
 
       {p ? (

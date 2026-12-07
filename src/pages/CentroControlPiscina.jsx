@@ -60,7 +60,7 @@ export default function PanelPiscina({ p, pl, f = {}, det, onEstimacion }) {
             <Pill tono={p.estado}>{p.motivo}</Pill>
           </div>
           <div style={{ ...sub, marginTop: '3px' }}>
-            Día {p.dias} · entró {cortita(p.entrada)}{p.peso_entrada && !p.ancla_muestreo ? ` a ${num1(p.peso_entrada)} g` : ''}{p.hectareas ? ` · ${num1(p.hectareas)} ha` : ''}{f.densM2 >= 1 ? ` · ${num1(f.densM2)} cam/m²` : ''}
+            Día {p.dias} · entró {cortita(p.entrada)}{p.peso_entrada && !p.ancla_muestreo ? ` a ${num1(p.peso_entrada)} g` : ''}{p.hectareas ? ` · ${num1(p.hectareas)} ha` : ''}{f.densM2 >= 1 ? ` · ${num1(f.densM2)} cam/m²` : ''}{p.meta ? ` · meta ${num1(p.meta)} g` : ''}
           </div>
           {msg && <div style={{ fontSize: '13.5px', color: NAVY, marginTop: '8px', lineHeight: 1.45 }}>{msg}</div>}
           {msgPlata && <div style={{ fontSize: '13px', color: VERDE, marginTop: '2px' }}>{msgPlata}</div>}

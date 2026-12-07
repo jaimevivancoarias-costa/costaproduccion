@@ -8,6 +8,7 @@ import { NAVY, AZUL, GRIS, VERDE, AMBAR, ROJO, BORDE, num1, num2, pct0, signo, f
 import Filtros, { FILTROS_VACIOS } from '../components/ccFiltros'
 import TablaPiscinas from '../components/ccTablaPiscinas'
 import CentroControlFinca from './CentroControlFinca'
+import { metaFinca, prefsCosto, haDiaCuadro } from '../lib/ajustesFinca'
 
 // Resumen de producción (antes "Centro de control"). Todas las fincas que el usuario ve.
 // Arriba: filtros (chips) y 4 tarjetas de alerta. Abajo: cómo va cada finca; la flechita
@@ -42,6 +43,7 @@ export default function CentroControl({ onAbrirFinca }) {
   const [plataRaw, setPlataRaw] = useState([])
   const [extraRaw, setExtraRaw] = useState([])
   const [precioOpts, setPrecioOpts] = useState({})
+  const [cuadro, setCuadro] = useState([])
   const [error, setError] = useState(null)
   const [hora, setHora] = useState(null)
   const [f, setF] = useState(FILTROS_VACIOS)
@@ -55,17 +57,20 @@ export default function CentroControl({ onAbrirFinca }) {
     let vivo = true
     ;(async () => {
       const db = supabase.schema('produccion')
-      const [a, b, c, x, pc, par] = await Promise.all([
+      const [a, b, c, x, pc, par, cq] = await Promise.all([
         db.rpc('fn_cc_piscinas', { p_finca: null }),
         db.rpc('fn_cc_fca_cerrados', { p_finca: null, p_desde: sumarDias(hoyISO(), -180) }),
         db.rpc('fn_cc_plata', { p_finca: null }),
         db.rpc('fn_cc_extra', { p_finca: null }),
         db.from('precio_camaron').select('tipo, orden, precio').order('orden'),
         db.from('parametro').select('clave, valor').in('clave', ['rend_entero', 'rend_cola', 'cv_talla']),
+        db.from('cuadro_mes').select('finca_id, anio, mes, hadia_total, hadia_real'),
       ])
       if (!vivo) return
       if (a.error) { setError(a.error.message); setPisc([]); return }
-      setPisc(a.data || [])
+      // Meta de cosecha de cada finca = la que se escribe en Estimación.
+      setPisc((a.data || []).map(p => ({ ...p, meta: metaFinca(p.finca_id, p.finca) })))
+      setCuadro(cq.data || [])
       setCiclos(b.data || [])
       setPlataRaw(c.data || [])
       setExtraRaw(x.data || [])
@@ -80,10 +85,12 @@ export default function CentroControl({ onAbrirFinca }) {
   const fca = useMemo(() => fcaPorFinca(ciclos), [ciclos])
   // Plata por piscina (biomasa por consumo + precios + ha·día REAL), clave = ciclo_id.
   const plata = useMemo(() => {
-    const out = {}, hoy = hoyISO()
-    for (const p of (pisc || [])) { const r = plataPiscina({ p, d: dDe[p.ciclo_id], nombreFinca: p.finca, precioOpts, hoy }); if (r) out[p.ciclo_id] = r }
+    const out = {}, hoy = hoyISO(), hd = {}
+    // ha·día por finca, igual que Estimación (Cuadro del mes o promedio de meses, real/total).
+    const deFinca = fid => hd[fid] !== undefined ? hd[fid] : (hd[fid] = haDiaCuadro(cuadro.filter(r => r.finca_id === fid), prefsCosto(fid)))
+    for (const p of (pisc || [])) { const r = plataPiscina({ p, d: dDe[p.ciclo_id], nombreFinca: p.finca, precioOpts, hoy, haDiaCuadro: deFinca(p.finca_id) }); if (r) out[p.ciclo_id] = r }
     return out
-  }, [pisc, dDe, precioOpts])
+  }, [pisc, dDe, precioOpts, cuadro])
   // Fila resumen de Estimación por piscina.
   const filaDe = useMemo(() => {
     const out = {}

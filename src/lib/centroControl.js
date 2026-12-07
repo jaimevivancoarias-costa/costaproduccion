@@ -2,8 +2,9 @@
 // Cada fila trae estado (verde/amarillo/rojo/gris), motivo, peso, desv_g,
 // desemp (crecimiento de la última semana ÷ esperado a esa talla) y tendencia.
 
-export const META_G = 30          // meta general: 30 g a los 60 días de engorde
-export const CERCA_META_G = 4     // a partir de 26 g se considera candidata a cosecha
+export const META_G = 30          // respaldo si la piscina no trae su meta (p.meta = la de Estimación)
+export const CERCA_META_G = 4     // a partir de meta − 4 g se considera candidata a cosecha
+const metaDe = p => Number(p?.meta) > 0 ? Number(p.meta) : META_G
 
 // Orden de urgencia de las acciones (menor = primero).
 export const ACCIONES = {
@@ -25,7 +26,7 @@ export function accionDe(p) {
     if (motivo.startsWith('Sin peso')) return 'muestrear'
     return 'datos'
   }
-  if (Number(p.peso) >= META_G - CERCA_META_G) return 'cosechar'
+  if (Number(p.peso) >= metaDe(p) - CERCA_META_G) return 'cosechar'
   if (p.estado === 'rojo') return 'revisar'
   if (motivo === 'Se está frenando') return 'frenando'
   return null
@@ -160,19 +161,20 @@ export function mensajePiscina(p, proy) {
     return `${m}: revisar los datos antes de decidir.`
   }
   const peso = Number(p.peso)
-  if (peso >= META_G - CERCA_META_G) return `Está en ${fmt1(peso)} g: lista para cosechar entre hoy y 7 días.`
-  const d = diasAMeta(proy)
+  const META = metaDe(p)
+  if (peso >= META - CERCA_META_G) return `Está en ${fmt1(peso)} g: lista para cosechar entre hoy y 7 días.`
+  const d = diasAMeta(proy, META)
   // Si viene creciendo por debajo de lo normal, manda su ritmo real (no prometer la curva).
   if (p.desemp != null && Number(p.desemp) < 0.9) {
-    const propio = diasAMeta(ritmoPropio(proy, peso, p.desemp)).med
+    const propio = diasAMeta(ritmoPropio(proy, peso, p.desemp), META).med
     const normal = d.med != null ? `; a ritmo normal, en ~${d.med}` : ''
     const pct = Math.round(Number(p.desemp) * 100)
     return propio == null
-      ? `Crece al ${pct}% de lo normal: a ese ritmo no llega a ${META_G} g en 5 semanas${normal}.`
-      : `Crece al ${pct}% de lo normal: a ese ritmo llega a ${META_G} g en ~${propio} días${normal}.`
+      ? `Crece al ${pct}% de lo normal: a ese ritmo no llega a ${META} g en 10 semanas${normal}.`
+      : `Crece al ${pct}% de lo normal: a ese ritmo llega a ${META} g en ~${propio} días${normal}.`
   }
-  if (d.med == null) return `A ritmo normal no llega a ${META_G} g en las próximas 5 semanas.`
+  if (d.med == null) return `A ritmo normal no llega a ${META} g en las próximas 10 semanas.`
   const rango = d.rapido != null && d.lento != null && d.rapido !== d.lento ? ` (entre ${d.rapido} y ${d.lento})` : ''
-  return `A ritmo normal llega a ${META_G} g en ~${d.med} días${rango}.`
+  return `A ritmo normal llega a ${META} g en ~${d.med} días${rango}.`
 }
 const fmt1 = n => Number(n).toLocaleString('es-EC', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
