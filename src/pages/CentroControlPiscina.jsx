@@ -17,17 +17,6 @@ export default function PanelPiscina({ p, pl, f = {}, det, onEstimacion }) {
   const [fl, fc] = flecha(p.tendencia)
   const msg = det ? mensajePiscina(p, proy) : ''
   const msgPlata = pl ? frasePlata(pl, dinero) : null
-  const lento = p.desemp != null && Number(p.desemp) < 0.9 && p.peso != null
-  const proyUsada = lento ? ritmoPropio(proy, p.peso, p.desemp) : proy
-  const esperas = pl ? (pl.propio || pl.ventanas) : null
-
-  // Columnas Hoy/7/14/21.
-  const cols = VENTANAS.map(n => {
-    const v = ventana(proyUsada, n)
-    const e = n > 0 && esperas ? esperas[n] : null
-    return { n, peso: n === 0 ? (pl?.gHoy ?? (v ? Number(v.med) : null)) : (e?.gN ?? (v ? Number(v.med) : null)), fecha: v?.fecha, venta: n === 0 ? pl?.ingHoy : e?.ingN, alimento: e?.alimento, operativo: e?.operativo, neto: e?.neto }
-  })
-  const mejor = !(pl?.gHoy >= MIN_RECOMENDAR_G) ? null : cols.filter(c => c.neto != null && c.neto > 0).sort((a, b) => b.neto - a.neto)[0]
 
   // Datos de crecimiento que solo se muestran si existen.
   const extras = [
@@ -46,8 +35,6 @@ export default function PanelPiscina({ p, pl, f = {}, det, onEstimacion }) {
   const lbl = { fontSize: '12px', color: GRIS }
   const val = { fontSize: '20px', fontWeight: 500, color: NAVY, lineHeight: 1.3 }
   const sub = { fontSize: '11.5px', color: GRIS }
-  const th = { padding: '7px 10px', fontWeight: 400, fontSize: '12px', color: GRIS, textAlign: 'right' }
-  const td = { padding: '7px 10px', fontSize: '13px', textAlign: 'right', borderTop: '0.5px solid #eef3f7', color: NAVY }
   const tdm = { padding: '7px 8px', fontSize: '12.5px', borderTop: '0.5px solid #eef3f7', textAlign: 'center' }
 
   return (
@@ -93,26 +80,7 @@ export default function PanelPiscina({ p, pl, f = {}, det, onEstimacion }) {
       </div>
 
       {/* Si cosecha en… */}
-      {pl && proy.length > 0 && (
-        <div style={card}>
-          <div style={{ ...titulo, marginBottom: '6px' }}>Si cosecha en…{pl.propio ? <span style={{ textTransform: 'none', letterSpacing: 0, fontWeight: 400, color: ROJO }}> · a su ritmo ({pct0(p.desemp)} de lo normal)</span> : null}</div>
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '520px' }}>
-              <thead><tr>
-                <th style={{ ...th, textAlign: 'left' }} />
-                {cols.map(c => <th key={c.n} style={{ ...th, color: c === mejor ? VERDE : GRIS, fontWeight: c === mejor ? 500 : 400 }}>{c.n === 0 ? 'Hoy' : `${c.n} días`}</th>)}
-              </tr></thead>
-              <tbody>
-                <tr><td style={{ ...td, textAlign: 'left', color: GRIS }}>Peso</td>{cols.map(c => <td key={c.n} style={td}>{c.peso ? `${num1(c.peso)} g` : '—'}{c.fecha && c.n > 0 && <div style={{ fontSize: '11px', color: GRIS }}>{cortita(c.fecha)}</div>}</td>)}</tr>
-                <tr><td style={{ ...td, textAlign: 'left', color: GRIS }}>Venta</td>{cols.map(c => <td key={c.n} style={td}>{c.venta != null ? dinero(c.venta) : '—'}</td>)}</tr>
-                <tr><td style={{ ...td, textAlign: 'left', color: GRIS }}>Alimento extra</td>{cols.map(c => <td key={c.n} style={td}>{c.alimento != null ? dinero(c.alimento) : '—'}</td>)}</tr>
-                <tr><td style={{ ...td, textAlign: 'left', color: GRIS }}>Costo operativo</td>{cols.map(c => <td key={c.n} style={td}>{c.operativo != null ? dinero(c.operativo) : '—'}</td>)}</tr>
-                <tr><td style={{ ...td, textAlign: 'left', fontWeight: 500 }}>Suma vs hoy</td>{cols.map(c => <td key={c.n} style={{ ...td, fontWeight: 500, color: c.neto == null ? GRIS : c.neto >= 0 ? VERDE : ROJO }}>{c.neto != null ? `${c.neto >= 0 ? '+' : '−'}${dinero(Math.abs(c.neto))}` : '—'}</td>)}</tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+      {pl && proy.length > 0 && <div style={card}><TablaCosecha p={p} pl={pl} det={det} /></div>}
 
       {/* Plata de hoy */}
       {pl && (
@@ -151,5 +119,43 @@ export default function PanelPiscina({ p, pl, f = {}, det, onEstimacion }) {
       )}
       <button onClick={onEstimacion} style={{ ...enlace, alignSelf: 'flex-start' }}>Abrir {p.piscina} en Estimación ›</button>
     </div>
+  )
+}
+
+// Tabla "Si cosecha en… Hoy / 7 / 14 / 21 días" (la usan el Resumen y Estimación).
+// p: fila de fn_cc_piscinas (+ meta) · pl: plataPiscina() · det: fn_cc_piscina_detalle.
+export function TablaCosecha({ p, pl, det }) {
+  const proy = (det || []).filter(r => r.tipo === 'proy').sort((a, b) => a.fecha < b.fecha ? -1 : 1)
+  if (!pl || !proy.length) return null
+  const lento = p.desemp != null && Number(p.desemp) < 0.9 && p.peso != null
+  const proyUsada = lento ? ritmoPropio(proy, p.peso, p.desemp) : proy
+  const esperas = pl.propio || pl.ventanas
+  const cols = VENTANAS.map(n => {
+    const v = ventana(proyUsada, n)
+    const e = n > 0 && esperas ? esperas[n] : null
+    return { n, peso: n === 0 ? (pl.gHoy ?? (v ? Number(v.med) : null)) : (e?.gN ?? (v ? Number(v.med) : null)), fecha: v?.fecha, venta: n === 0 ? pl.ingHoy : e?.ingN, alimento: e?.alimento, operativo: e?.operativo, neto: e?.neto }
+  })
+  const mejor = !(pl.gHoy >= MIN_RECOMENDAR_G) ? null : cols.filter(c => c.neto != null && c.neto > 0).sort((a, b) => b.neto - a.neto)[0]
+  const th = { padding: '7px 10px', fontWeight: 400, fontSize: '12px', color: GRIS, textAlign: 'right' }
+  const td = { padding: '7px 10px', fontSize: '13px', textAlign: 'right', borderTop: '0.5px solid #eef3f7', color: NAVY }
+  return (
+    <>
+      <div style={{ ...titulo, marginBottom: '6px' }}>Si cosecha en…{pl.propio ? <span style={{ textTransform: 'none', letterSpacing: 0, fontWeight: 400, color: ROJO }}> · a su ritmo ({pct0(p.desemp)} de lo normal)</span> : null}</div>
+      <div style={{ overflowX: 'auto' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '520px' }}>
+          <thead><tr>
+            <th style={{ ...th, textAlign: 'left' }} />
+            {cols.map(c => <th key={c.n} style={{ ...th, color: c === mejor ? VERDE : GRIS, fontWeight: c === mejor ? 500 : 400 }}>{c.n === 0 ? 'Hoy' : `${c.n} días`}</th>)}
+          </tr></thead>
+          <tbody>
+            <tr><td style={{ ...td, textAlign: 'left', color: GRIS }}>Peso</td>{cols.map(c => <td key={c.n} style={td}>{c.peso ? `${num1(c.peso)} g` : '—'}{c.fecha && c.n > 0 && <div style={{ fontSize: '11px', color: GRIS }}>{cortita(c.fecha)}</div>}</td>)}</tr>
+            <tr><td style={{ ...td, textAlign: 'left', color: GRIS }}>Venta</td>{cols.map(c => <td key={c.n} style={td}>{c.venta != null ? dinero(c.venta) : '—'}</td>)}</tr>
+            <tr><td style={{ ...td, textAlign: 'left', color: GRIS }}>Alimento extra</td>{cols.map(c => <td key={c.n} style={td}>{c.alimento != null ? dinero(c.alimento) : '—'}</td>)}</tr>
+            <tr><td style={{ ...td, textAlign: 'left', color: GRIS }}>Costo operativo</td>{cols.map(c => <td key={c.n} style={td}>{c.operativo != null ? dinero(c.operativo) : '—'}</td>)}</tr>
+            <tr><td style={{ ...td, textAlign: 'left', fontWeight: 500 }}>Suma vs hoy</td>{cols.map(c => <td key={c.n} style={{ ...td, fontWeight: 500, color: c.neto == null ? GRIS : c.neto >= 0 ? VERDE : ROJO }}>{c.neto != null ? `${c.neto >= 0 ? '+' : '−'}${dinero(Math.abs(c.neto))}` : '—'}</td>)}</tr>
+          </tbody>
+        </table>
+      </div>
+    </>
   )
 }

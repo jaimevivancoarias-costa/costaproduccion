@@ -5,6 +5,8 @@ import { estimar, cfgFinca, PARAM, sobrevDe, proyectarAMeta } from '../lib/estim
 import { TABLA_CRECIMIENTO } from '../lib/estimacionTabla'
 import { construirDias, nivelCambio as nivelCambioDe, planVsEjecutado } from '../lib/calendario'
 import { diasAMeta, ritmoPropio } from '../lib/centroControl'
+import { plataPiscina } from '../lib/ccPlata'
+import { TablaCosecha } from './CentroControlPiscina'
 import { precioPorGramaje, ENT_TALLAS, COLA_TALLAS, ENT_LISTA_DEF, COLA_LISTA_DEF, REND_ENTERO_DEF, REND_COLA_DEF, CV_DEF } from '../lib/precios'
 
 const NAVY = '#022847', AZUL = '#0D6CB0', BORDE = '#dce6ef', GRIS = '#7d8fa0'
@@ -271,6 +273,9 @@ export default function Estimacion({ finca, esJefe, nombre }) {
   const [diag, setDiag] = useState(false)
   const [ccDe, setCcDe] = useState({})    // cicloId -> fila de fn_cc_piscinas (curva real, igual que el Resumen)
   const [ccDet, setCcDet] = useState(null) // detalle de la piscina elegida: curva y proyección
+  const [ccPlata, setCcPlata] = useState({}) // cicloId -> fila de fn_cc_plata (para la tabla Hoy/7/14/21, igual que el Resumen)
+  const [pest, setPest] = useState('biomasa') // pestaña de la vista por piscina: biomasa | plan | rentabilidad
+  const [rentDet, setRentDet] = useState(false) // detalle grande de rentabilidad (colapsado)
   const [ventanaDias, setVentanaDias] = useState(14) // ventana de consumo oficial: 7 | 14 | 21 (plano, incluye ayunos)
   const [pendiente, setPendiente] = useState({}) // cicloId -> solicitud pendiente de aprobación (esta semana)
   const [bandeja, setBandeja] = useState(false)   // panel de aprobaciones pendientes
@@ -305,6 +310,8 @@ export default function Estimacion({ finca, esJefe, nombre }) {
     let vivo = true
     supabase.schema('produccion').rpc('fn_cc_piscinas', { p_finca: finca.id })
       .then(({ data }) => { if (vivo) { const m = {}; for (const r of (data || [])) m[r.ciclo_id] = r; setCcDe(m) } })
+    supabase.schema('produccion').rpc('fn_cc_plata', { p_finca: finca.id })
+      .then(({ data }) => { if (vivo) { const m = {}; for (const r of (data || [])) m[r.ciclo_id] = r; setCcPlata(m) } })
     return () => { vivo = false }
   }, [finca.id])
   useEffect(() => {
@@ -795,6 +802,7 @@ export default function Estimacion({ finca, esJefe, nombre }) {
   const diasRest = ccDias != null ? ccDias : est ? Math.max(0, est.diasProyectados - fila.dias) : 0
   const diaLlega = fila ? fila.dias + diasRest : 0
   const desempCC = ccEval && cc.desemp != null ? Number(cc.desemp) : null
+  const plCC = cc && fila && ccPlata[fila.cicloId] ? plataPiscina({ p: { ...cc, meta }, d: ccPlata[fila.cicloId], nombreFinca: finca.nombre, precioOpts, hoy: hoyISO(), haDiaCuadro: { valor: costoHaDiaUsar, etiqueta: '' } }) : null
   const esperadoDia = ccEval && cc.crec_sem != null && Number(cc.desemp) > 0 ? Number(cc.crec_sem) / Number(cc.desemp) / 7 : null
   const estadoPlan = planEstadoDe({ est, v, bm, bloqueado, vig })
   // Matriz de escenarios: filas = supuesto de biomasa (% de la oficial), columnas
@@ -1164,7 +1172,7 @@ export default function Estimacion({ finca, esJefe, nombre }) {
                   Por consumo <b>{miles(bm.bc)} lb</b> · por densidad <b>{miles(bm.bd)} lb</b> — consumo <b>{Math.round(bm.difPct * 100)}% {bm.menorQue ? 'menor' : 'mayor'}</b> que densidad · relación <b>1 : {num1(bm.relacion)}</b>
                 </div>
                 <div style={{ background: 'white', border: '0.5px solid #ecd9b4', borderRadius: '9px', padding: '11px 13px', marginTop: '10px', fontSize: '12px', color: '#6b5a3a', lineHeight: 1.6 }}>
-                  <b style={{ color: '#8a5410' }}>¿Por qué no recomiendo todavía?</b> Hay dos cifras incompatibles y no sé cuál es la real. Si alimento con la baja y la real es la alta → <b>subalimentación</b>; si al revés → <b>sobrealimentación y FCR alto</b>.
+                  <b style={{ color: '#8a5410' }}>Todavía no hay recomendación:</b> las dos cifras no cuadran y no se sabe cuál es la real. Si se alimenta con la baja y la real es la alta → <b>subalimentación</b>; si es al revés → <b>sobrealimentación y FCR alto</b>.
                   <div style={{ marginTop: '6px', color: '#9a7636' }}>Revisa: último muestreo · siembra y área · sobrevivencia usada · mortalidades/raleos/transferencias · consumo real (no solo enviado) · fechas o registros duplicados. Luego valida la biomasa abajo.</div>
                 </div>
               </div>
@@ -1182,7 +1190,7 @@ export default function Estimacion({ finca, esJefe, nombre }) {
                     : <>Solo <b>{v.documentados}/14</b> días con registro{v.falt > 0 ? <> (faltan {v.falt})</> : ''}.</>)}
                 </div>
                 <div style={{ background: 'white', border: '0.5px solid #ecd9b4', borderRadius: '9px', padding: '11px 13px', marginTop: '10px', fontSize: '12px', color: '#6b5a3a', lineHeight: 1.6 }}>
-                  No puedo estimar una biomasa confiable con tan pocos registros. Completa el balanceado de la ventana o <b>valida la biomasa a mano</b> abajo. Mientras tanto, los sacos de abajo son solo <b>simulación</b>.
+                  Con tan pocos registros no sale una biomasa confiable. Completa el balanceado de la ventana o <b>valida la biomasa a mano</b> abajo. Mientras tanto, los sacos de abajo son solo <b>simulación</b>.
                 </div>
               </div>
             </div>
@@ -1226,6 +1234,15 @@ export default function Estimacion({ finca, esJefe, nombre }) {
           <Kpi k="Biomasa seleccionada" v={miles(biomasaSel)} u="lb" nota={notaBio} notaColor={valdOk ? (difGrande ? AMBAR : AZUL) : (confianza === 'alta' ? VERDE : AMBAR)} />
         </div>
 
+        {/* Pestañas: no se quita nada, solo se ordena */}
+        <div role="tablist" style={{ display: 'flex', gap: '4px', borderBottom: '0.5px solid ' + BORDE, marginBottom: '14px' }}>
+          {[['biomasa', 'Biomasa'], ['plan', 'Plan de alimentación'], ['rentabilidad', 'Rentabilidad']].map(([k, l]) => (
+            <button key={k} type="button" role="tab" aria-selected={pest === k} onClick={() => setPest(k)}
+              style={{ padding: '9px 14px', fontSize: '13px', fontFamily: 'inherit', background: 'none', border: 'none', borderBottom: '2px solid ' + (pest === k ? AZUL : 'transparent'), color: pest === k ? AZUL : GRIS, fontWeight: pest === k ? 500 : 400, cursor: 'pointer', marginBottom: '-0.5px' }}>{l}</button>
+          ))}
+        </div>
+
+        {pest === 'biomasa' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginBottom: '14px' }}>
           {/* Banda 1 — Velocidad de crecimiento con curva observado vs objetivo */}
           <Caja>
@@ -1399,7 +1416,9 @@ export default function Estimacion({ finca, esJefe, nombre }) {
             )}
           </Caja>
         </div>
+        )}
 
+        {pest === 'plan' && (<>
         {/* Plan de alimentación + matriz de escenarios */}
         <Caja>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', marginBottom: '14px' }}>
@@ -1615,10 +1634,12 @@ export default function Estimacion({ finca, esJefe, nombre }) {
             </div>
           </Caja></div>
         )}
+        </>)}
 
-        {rent && (
-          <div style={{ marginTop: '14px' }}><Caja>
-            <Titulo>Rentabilidad · cosechar hoy vs esperar a meta</Titulo>
+        {pest === 'rentabilidad' && !rent && <Caja><Centro>Sin datos para la rentabilidad de esta piscina.</Centro></Caja>}
+        {pest === 'rentabilidad' && rent && (
+          <div><Caja>
+            <Titulo>Rentabilidad</Titulo>
             {bloqueado && <div style={{ fontSize: '11.5px', color: '#854F0B', background: '#FBF5E9', border: '0.5px solid #ecd9b4', borderRadius: '8px', padding: '8px 11px', marginBottom: '10px' }}>Referencial · la biomasa aún no está validada. Guárdala arriba para confirmar estos números.</div>}
             {!rent.noComercial && rent.supuesto != null && (
               <div style={{ fontSize: '11.5px', color: GRIS, marginBottom: '10px' }}>Sobre el escenario elegido: <b style={{ color: NAVY, fontWeight: 500 }}>{rent.supuesto}% de la biomasa oficial</b>{rent.supuesto === 100 ? ' (oficial)' : ''}{rent.hoy ? ` · ${miles(rent.hoy.libras)} lb` : ''}.</div>
@@ -1632,6 +1653,9 @@ export default function Estimacion({ finca, esJefe, nombre }) {
               <div style={{ background: rent.esperar ? '#e7f6ef' : '#FBF5E9', borderRadius: '9px', padding: '10px 13px', marginBottom: '13px', fontSize: '12.5px', color: rent.esperar ? '#2f6b55' : '#854F0B' }}>
                 <b style={{ fontWeight: 500 }}>{rent.esperar ? 'Conviene esperar a la meta' : 'Conviene cosechar hoy'}:</b> {rent.esperar ? '+' : ''}{dinero(rent.valor)} de {rent.esperar ? 'mejor utilidad' : 'diferencia'} ({dinero(rent.esperar ? m.utilHaDia : h.utilHaDia)}/ha·día). Faltan {p.dias} días hasta {num1(rent.metaUsa)} g.
               </div>
+              {plCC && cc && <div style={{ marginBottom: '13px' }}><TablaCosecha p={{ ...cc, meta }} pl={plCC} det={ccDet} /></div>}
+              <button type="button" onClick={() => setRentDet(x => !x)} style={{ background: 'none', border: 'none', padding: '2px 0', marginBottom: rentDet ? '10px' : 0, fontFamily: 'inherit', fontSize: '12.5px', color: AZUL, cursor: 'pointer', fontWeight: 500 }}>{rentDet ? '▾' : '▸'} Detalle: cosechar hoy vs llegar a la meta</button>
+              {rentDet && (<>
               <div style={{ display: 'grid', gridTemplateColumns: '1.6fr 1fr 1fr', fontSize: '12px', border: '0.5px solid ' + BORDE, borderRadius: '9px', overflow: 'hidden' }}>
                 <span style={{ padding: '7px 9px', background: '#f6f9fb' }} />
                 <span style={{ padding: '7px 9px', textAlign: 'right', fontWeight: 500, color: GRIS, background: '#f6f9fb' }}>Cosechar hoy</span>
@@ -1695,6 +1719,7 @@ export default function Estimacion({ finca, esJefe, nombre }) {
                 <Mini k="Costo de ese alimento" v={dinero(p.costo)} />
               </div>
               <div style={{ fontSize: '11px', color: '#9fb0bf', marginTop: '10px', lineHeight: 1.5 }}>Cosechar hoy usa la biomasa, el precio y los costos de hoy. Llegar a la meta proyecta con el <b>ritmo observado reciente</b> hasta {num1(rent.metaUsa)} g, sumando el alimento que faltaría. Biomasa = escenario elegido ({rent.supuesto}% de la oficial · fuente {cap(fuenteUsada)}). Larva = costo hundido. Raleo en 0 (100% nadando). Alimento consumido valorado al <b>precio realmente registrado</b> de cada día{rent.sinPrecioPct > 0.001 ? ` (${num1(rent.sinPrecioPct * 100)}% de las libras sin precio registrado se valoró al de referencia)` : ''}. El alimento que falta usa el precio de referencia de la talla. No incluye variación de precio, mortalidad extraordinaria ni costos de cosecha/transporte.</div>
+              </>)}
             </>) })()}
           </Caja></div>
         )}
