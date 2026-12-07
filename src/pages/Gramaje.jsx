@@ -400,7 +400,7 @@ export default function Gramaje({ finca, esJefe, soloLectura, lunes, setLunes })
     const base = f.gramajeEntrada != null ? f.gramajeEntrada : (todos.length > 1 ? todos[0].peso : null)
     const dHasta = ult && f.fechaOcupacion ? Math.round((new Date(ult.fecha + 'T12:00:00') - new Date(f.fechaOcupacion + 'T12:00:00')) / 86400000) : null
     const diario = (ult && base != null && dHasta > 0) ? (ult.peso - base) / dHasta : null
-    crecPorPisc[f.piscinaId] = { dias: dEng, isp, isp2, ultSem, diario, joven: dEng < JOVEN_DIAS }
+    crecPorPisc[f.piscinaId] = { dias: dEng, isp, isp2, ultSem, diario, ult, joven: dEng < JOVEN_DIAS }
   })
   // El semáforo y el orden usan el ISP 2 sem (lo más reciente).
   const evalC = Object.values(crecPorPisc).filter(c => c.isp2 != null && !c.joven)
@@ -703,9 +703,10 @@ export default function Gramaje({ finca, esJefe, soloLectura, lunes, setLunes })
   )
 }
 
-// Análisis en barras. Todas las pestañas comparan TODAS las piscinas (barras
-// horizontales, de peor a mejor). Al hacer clic en una piscina se abre su
-// desglose semana a semana (domingo a domingo).
+// Análisis en barras. Todas las pestañas muestran TODAS las piscinas desde su
+// primer peso (barras horizontales, de peor a mejor; al final las que aún no
+// tienen con qué calcular). Las jóvenes salen en gris: no se miden contra la
+// meta. Al hacer clic en una piscina se abre su desglose semana a semana.
 function ChartBarras({ filas, serie, hasta, mVerde, mRojo, crec }) {
   const [tab, setTab] = useState('sem')     // 'sem' | 'isp2' | 'isp' | 'diario'
   const [drill, setDrill] = useState(null)  // piscinaId del desglose, o null
@@ -728,6 +729,7 @@ function ChartBarras({ filas, serie, hasta, mVerde, mRojo, crec }) {
       barras.push({ label: corta(sem[i].fecha).slice(0, 5), inc: d > 0 ? (sem[i].peso - sem[i - 1].peso) / d * 7 : null })
     }
     const vals = barras.map(b => b.inc).filter(v => v != null)
+    const pesos = (serie[fila?.cicloId] || []).filter(m => m.fecha <= hasta).slice(-12)
     const ymax = Math.max(meta + 1, ...(vals.length ? vals : [meta]))
     return (
       <div style={{ background: '#fff', border: '0.5px solid ' + BORDE, borderRadius: '14px', padding: '16px 18px', marginTop: '14px' }}>
@@ -739,6 +741,7 @@ function ChartBarras({ filas, serie, hasta, mVerde, mRojo, crec }) {
           </select>
         </div>
         <div style={{ fontSize: '12px', color: GRIS, marginBottom: '14px' }}>Crecimiento semanal domingo a domingo. La línea punteada es la meta ({meta}).</div>
+        {pesos.length > 0 && <div style={{ fontSize: '12px', color: NAVY, marginBottom: '14px' }}><span style={{ color: GRIS }}>Pesos registrados: </span>{pesos.map(m => `${corta(m.fecha).slice(0, 5)} ${m.peso} g`).join(' · ')}</div>}
         {barras.length === 0 ? <div style={{ fontSize: '13px', color: GRIS, padding: '20px 0' }}>Sin domingos suficientes para {fila?.nombre}.</div> : (
           <div style={{ position: 'relative', display: 'flex', alignItems: 'flex-end', gap: '14px', height: '190px', borderBottom: '0.5px solid ' + BORDE, paddingTop: '10px' }}>
             <div style={{ position: 'absolute', left: 0, right: 0, borderTop: '1.5px dashed ' + VERDE, top: (10 + (1 - meta / ymax) * 170) + 'px' }} />
@@ -759,9 +762,9 @@ function ChartBarras({ filas, serie, hasta, mVerde, mRojo, crec }) {
   const esSem = tab !== 'diario'
   const val = c => tab === 'sem' ? c.ultSem : tab === 'isp2' ? c.isp2 : tab === 'isp' ? c.isp : c.diario
   const items = filas.map(f => ({ f, c: crec[f.piscinaId] || {} }))
-    .filter(x => !x.c.joven && val(x.c) != null)
-    .sort((a, b) => val(a.c) - val(b.c))
-  const vals = items.map(x => val(x.c))
+    .filter(x => x.c.ult)   // desde el primer peso
+    .sort((a, b) => (val(a.c) ?? Infinity) - (val(b.c) ?? Infinity) || 0)
+  const vals = items.map(x => val(x.c)).filter(v => v != null)
   const ymax = esSem ? Math.max(meta * 1.15, ...(vals.length ? vals : [meta])) : Math.max(...(vals.length ? vals : [1]))
   const colBar = v => !esSem ? AZUL : colMeta(v)
   const subt = tab === 'sem' ? 'Crecimiento de la última semana (domingo a domingo) por piscina.'
@@ -782,23 +785,30 @@ function ChartBarras({ filas, serie, hasta, mVerde, mRojo, crec }) {
       {items.length === 0 ? <div style={{ fontSize: '13px', color: GRIS, padding: '20px 0' }}>Todavía no hay datos para comparar.</div> : (
         <div>
           {items.map(({ f, c }) => {
-            const v = val(c), col = colBar(v)
-            const w = Math.max(2, Math.min(100, v / ymax * 100))
+            const v = val(c), hay = v != null
+            const col = c.joven ? '#9fb0bf' : colBar(v)
+            const w = Math.max(2, Math.min(100, v / ymax * 100)) || 2
             const metaPct = esSem ? Math.min(100, meta / ymax * 100) : null
             return (
               <div key={f.piscinaId} onClick={() => setDrill(f.piscinaId)} title="Clic para ver su desglose semana a semana"
                 style={{ display: 'grid', gridTemplateColumns: '150px 1fr 52px', gap: '10px', alignItems: 'center', marginBottom: '11px', fontSize: '13px', cursor: 'pointer' }}>
-                <span><span style={{ fontWeight: 500 }}>{f.nombre}</span><span style={{ color: GRIS, fontSize: '11px' }}> · {c.dias}d</span></span>
+                <span><span style={{ fontWeight: 500 }}>{f.nombre}</span><span style={{ color: GRIS, fontSize: '11px' }}> · {c.dias}d{c.joven ? ' · joven' : ''}</span></span>
+                {!hay ? (
+                  <span style={{ gridColumn: '2 / 4', fontSize: '12px', color: GRIS }}>
+                    Peso {c.ult.peso} g ({corta(c.ult.fecha).slice(0, 5)}) · {esSem ? 'falta otro domingo para calcular' : 'falta otro peso para calcular'}
+                  </span>
+                ) : (<>
                 <span style={{ position: 'relative', height: '20px', background: '#f2f6fa', borderRadius: '6px' }}>
                   <span style={{ position: 'absolute', left: 0, top: 0, height: '20px', width: w + '%', background: col, borderRadius: '6px' }} />
                   {metaPct != null && <span style={{ position: 'absolute', top: '-4px', height: '28px', width: '2px', background: VERDE, left: metaPct + '%' }} />}
                 </span>
                 <span style={{ textAlign: 'right', fontWeight: 600, color: col, fontVariantNumeric: 'tabular-nums' }}>{v.toFixed(tab === 'diario' ? 2 : 1)}</span>
+                </>)}
               </div>
             )
           })}
           <div style={{ fontSize: '11px', color: GRIS, marginTop: '8px' }}>
-            {esSem ? 'Barra según la meta. La línea verde vertical es la meta (' + meta + ').' : 'Crecimiento diario (g/día).'} Clic en una piscina para su desglose.
+            {esSem ? 'Barra según la meta. La línea verde vertical es la meta (' + meta + ').' : 'Crecimiento diario (g/día).'} En gris, las jóvenes (menos de {JOVEN_DIAS} días). Clic en una piscina para su desglose.
           </div>
         </div>
       )}
