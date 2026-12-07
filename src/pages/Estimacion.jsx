@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useCallback, useRef, Fragment } from 'react'
 import { supabase } from '../lib/supabase'
+import { traerTodo } from '../lib/traerTodo'
 import { hoyISO, corta, cortita, lunesDe, sumarDias, miles, dinero } from '../lib/fechas'
 import { estimar, cfgFinca, PARAM, sobrevDe, proyectarAMeta } from '../lib/estimacion'
 import { TABLA_CRECIMIENTO } from '../lib/estimacionTabla'
@@ -360,9 +361,9 @@ export default function Estimacion({ finca, esJefe, nombre }) {
     const ids = lista.map(c => c.id)
     const piscIds = lista.map(c => c.piscina.id)
     if (!ids.length) { setCiclos([]); setSel(''); setCargando(false); return }
-    const [{ data: mu }, { data: al }, { data: bv }, { data: ap }, { data: fr }, { data: pf }, { data: pp }, { data: sp }, { data: apPrev }, { data: prod }, { data: inv }, { data: tran }, { data: par }, { data: pc }, { data: gtq }, { data: entr }] = await Promise.all([
+    const [{ data: mu }, { data: al, error: eAl }, { data: bv }, { data: ap }, { data: fr }, { data: pf }, { data: pp }, { data: sp }, { data: apPrev }, { data: prod }, { data: inv }, { data: tran }, { data: par }, { data: pc }, { data: gtq }, { data: entr }] = await Promise.all([
       supabase.schema('produccion').from('muestreo').select('ciclo_id, fecha, peso_gramos').in('ciclo_id', ids).lte('fecha', hasta).order('fecha'),
-      supabase.schema('produccion').from('alimentacion').select('ciclo_id, fecha, libras, sin_alimentacion, precio_saco, producto_id').in('ciclo_id', ids).lte('fecha', hasta),
+      traerTodo(() => supabase.schema('produccion').from('alimentacion').select('ciclo_id, fecha, libras, sin_alimentacion, precio_saco, producto_id').in('ciclo_id', ids).lte('fecha', hasta).order('id')),
       supabase.schema('produccion').from('biomasa_validada').select('ciclo_id, fuente, valor_lb, fecha_ref, validada_por, validada_en').in('ciclo_id', ids).lte('fecha_ref', hasta).order('validada_en', { ascending: false }),
       supabase.schema('produccion').from('escenario_aplicado').select('*').in('ciclo_id', ids).eq('semana_ref', hasta).in('estado', ['activo', 'pendiente']),
       supabase.schema('produccion').from('finca').select('raciones').eq('id', finca.id).maybeSingle(),
@@ -380,6 +381,7 @@ export default function Estimacion({ finca, esJefe, nombre }) {
       // Peso con que llegó por transferencia (para piscinas sin gramaje de precría).
       supabase.schema('produccion').from('evento_destino').select('ciclo_destino_id, evento:evento_id(gramaje)').in('ciclo_destino_id', ids),
     ])
+    if (eAl) setAviso({ tipo: 'error', texto: msgError(eAl, 'leer el balanceado') })
     const gEntDe = {}; (entr || []).forEach(t => { if (Number(t.evento?.gramaje) > 0) gEntDe[t.ciclo_destino_id] = Number(t.evento.gramaje) })
     const teoDe = {}; (gtq || []).forEach(t => { (teoDe[t.ciclo_id] ||= []).push({ fecha: t.fecha, g: Number(t.peso_teorico) }) })
     const muDe = {}; (mu || []).forEach(m => { (muDe[m.ciclo_id] ||= []).push({ fecha: m.fecha, peso: Number(m.peso_gramos) }) })
