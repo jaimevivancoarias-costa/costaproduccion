@@ -15,7 +15,7 @@ const COLS = [
   { id: 'incSem', txt: 'Inc/sem', grupo: 'Crecimiento', title: 'Gramos que subió en la última semana', v: f => f.incSem != null ? num1(f.incSem) : vacio },
   { id: 'teoDif', txt: 'vs teórico', grupo: 'Crecimiento', title: 'Peso real − teórico del domingo', v: f => f.teoDif != null ? <span style={{ color: f.teoDif >= 0 ? VERDE : ROJO }}>{signo(f.teoDif)}</span> : vacio },
   { id: 'producto', txt: 'Tipo', grupo: 'Alimento', v: f => f.producto || vacio, izq: true },
-  { id: 'cons7', txt: 'Semana', grupo: 'Alimento', title: 'Libras de los últimos 7 días', v: f => lb(f.cons7) },
+  { id: 'lbHaSem', txt: 'lb/ha/sem', grupo: 'Alimento', title: 'Libras de alimento de los últimos 7 días por hectárea', v: f => lb(f.lbHaSem) },
   { id: 'debeMed', txt: 'Debe comer', grupo: 'Alimento', title: 'Libras por día según Estimación (escenario medio); mín y máx en el detalle', v: f => f.debe ? `${lb(f.debe.med)}/día` : vacio },
   { id: 'lbHa', txt: 'lb/ha', grupo: 'Biomasa', v: f => lb(f.lbHa) },
   { id: 'lbHaRaleo', txt: 'con raleo', grupo: 'Biomasa', title: 'lb/ha sumando lo que ya salió en raleos', v: f => lb(f.lbHaRaleo) },
@@ -103,7 +103,7 @@ function Detalle({ p, f }) {
       {item('Densidad inicial', f.densHa ? `${num0(f.densHa)}/ha` : '—', f.densM2 ? `${num1(f.densM2)} por m²` : null)}
       {item('Consumo acumulado', f.consAcum != null ? `${num0(f.consAcum)} lb` : '—')}
       {item('Debe comer por día', f.debe ? `${num0(f.debe.med)} lb` : '—', f.debe ? `mín ${num0(f.debe.min)} · máx ${num0(f.debe.max)}` : null)}
-      {item('lb/ha por semana', f.lbHaSem != null ? num0(f.lbHaSem) : '—', 'alimento de 7 días ÷ ha')}
+      {item('Alimento de la semana', f.cons7 != null ? `${num0(f.cons7)} lb` : '—', 'últimos 7 días, total de la piscina')}
       {item('Tolvas', f.tolvas ?? '—', f.lbTolva != null ? `${num0(f.lbTolva)} lb por tolva al día` : 'sin número de tolvas cargado')}
       {item('Teórico (domingo)', f.teorico != null ? `${num1(f.teorico)} g` : '—', f.teoDif != null ? `${signo(f.teoDif)} g vs real` : null)}
     </div>
