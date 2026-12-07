@@ -331,6 +331,9 @@ export default function DialogoEvento({ tipo, ciclo, piscina, inicial, laborator
   // absurda (<5%), casi seguro escribieron el % (Oceanazul 22/11: 65 y 35
   // animales de 5.200.000). Se bloquea hasta corregir.
   const sobrevMuyBaja = sobrevivencia != null && totalCant > 0 && sobrevivencia < 5
+  // Precría: un destino con menos de 10.000 animales casi seguro se escribió en miles
+  // (Austromar/Nutrifeed nov-2026: 1.395 en vez de 1.395.000). Se bloquea, haya o no larva sembrada.
+  const enMiles = esPrecria && destinos.some(d => num(d.cantidad) > 0 && num(d.cantidad) < 10000)
 
   function toggleDestino(pid) {
     setDestinos(ds => {
@@ -359,7 +362,7 @@ export default function DialogoEvento({ tipo, ciclo, piscina, inicial, laborator
   const gramajeOk = numDec(gramaje) > 0
   const listo = fecha && (
     tipo === 'transferencia'
-      ? (transfOk && gramajeOk && !sobrevMuyBaja && num(libras) > 0)
+      ? (transfOk && gramajeOk && !sobrevMuyBaja && !enMiles && num(libras) > 0)
       : tipo === 'siembra' && esPrecria ? gramajeOk
       : true
   )
@@ -575,6 +578,11 @@ export default function DialogoEvento({ tipo, ciclo, piscina, inicial, laborator
                     </div>
                   )
                 })}
+                {enMiles && (
+                  <div style={{ fontSize: '13px', marginTop: '8px', padding: '8px 11px', borderRadius: '9px', background: '#FDECEA', color: '#A32D2D' }}>
+                    Va el número completo de animales, no en miles (ej. 1.395.000, no 1.395).
+                  </div>
+                )}
                 {larvasSembradas > 0 && totalCant > 0 && (
                   <div style={{ fontSize: '13px', marginTop: '8px', padding: '8px 11px', borderRadius: '9px',
                                 background: sobrevMuyBaja ? '#FDECEA' : '#E1F5EE', color: sobrevMuyBaja ? '#A32D2D' : '#0F6E56' }}>
