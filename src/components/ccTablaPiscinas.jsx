@@ -9,6 +9,7 @@ import { NAVY, GRIS, VERDE, ROJO, BORDE, num0, num1, num2, signo, enlace, Pill }
 const k = n => n == null ? '—' : n >= 10000 ? Math.round(n / 1000) + 'k' : (Math.round(n / 100) / 10).toLocaleString('es-EC') + 'k'
 const lb = n => n == null ? '—' : num0(n)
 const vacio = <span style={{ color: '#c9d3dc' }}>—</span>
+const diaMes = iso => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
 const sacos = n => num1(n / PARAM.pesoSaco)   // mismo peso de saco que Estimación
 
 const COLS = [
@@ -16,6 +17,7 @@ const COLS = [
   { id: 'dias', txt: 'Días', grupo: 'Crecimiento', v: f => f.dias ?? vacio },
   { id: 'peso', txt: 'Peso', grupo: 'Crecimiento', v: f => f.peso != null ? `${num1(f.peso)} g` : vacio },
   { id: 'incSem', txt: 'Inc/sem', grupo: 'Crecimiento', title: 'Gramos que subió en la última semana', v: f => f.incSem != null ? num1(f.incSem) : vacio },
+  { id: 'teorico', txt: 'Teórico', grupo: 'Crecimiento', title: 'Peso teórico del último domingo en que se escribió (la fecha va al lado)', v: f => f.teorico != null ? <>{num1(f.teorico)} g{f.teoFecha && <span style={{ fontSize: '10px', color: GRIS }}> {diaMes(f.teoFecha)}</span>}</> : vacio },
   { id: 'teoDif', txt: 'Vs teórico', grupo: 'Crecimiento', title: 'Peso real − teórico del domingo', v: f => f.teoDif != null ? <span style={{ color: f.teoDif >= 0 ? VERDE : ROJO }}>{signo(f.teoDif)}</span> : vacio },
   { id: 'producto', txt: 'Tipo', grupo: 'Alimento', v: f => f.producto || vacio, izq: true },
   { id: 'lbHaDia', txt: 'Lb/ha/día', grupo: 'Alimento', title: 'Alimento de los 7 días hasta ayer ÷ hectáreas ÷ 7', v: f => f.lbHaDia != null ? num1(f.lbHaDia) : vacio },
