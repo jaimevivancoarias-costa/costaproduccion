@@ -429,11 +429,25 @@ export default function Estimacion({ finca, esJefe, nombre }) {
       }
     }).filter(f => f.gramaje > 0).sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es', { numeric: true }))
     setCiclos(filas)
-    setSel(s => (s && filas.some(f => f.cicloId === s)) ? s : (filas[0]?.cicloId || ''))
+    // Si vino desde el Resumen de producción con una piscina elegida, abrir esa.
+    let pedida = null
+    try { pedida = sessionStorage.getItem('estimacionAbrir'); if (pedida) sessionStorage.removeItem('estimacionAbrir') } catch { /* sin storage */ }
+    if (pedida && filas.some(f => f.cicloId === pedida)) { setSel(pedida); setVista('piscina') }
+    else setSel(s => (s && filas.some(f => f.cicloId === s)) ? s : (filas[0]?.cicloId || ''))
     setCargando(false)
   }, [finca.id, hasta])
 
   useEffect(() => { cargar() }, [cargar])
+  // Si Estimación ya estaba abierta y el Resumen de producción pide una piscina, cambiar a esa.
+  useEffect(() => {
+    const abrir = e => {
+      if (!ciclos.some(c => c.cicloId === e.detail)) return
+      try { sessionStorage.removeItem('estimacionAbrir') } catch { /* sin storage */ }
+      setSel(e.detail); setVista('piscina')
+    }
+    window.addEventListener('estimacion-abrir', abrir)
+    return () => window.removeEventListener('estimacion-abrir', abrir)
+  }, [ciclos])
   // Al cambiar de piscina o semana: restaura la selección guardada de esa piscina/semana
   // (persiste en recargas y al salir/entrar); si no hay, usa recomendada/aplicada.
   useEffect(() => {
