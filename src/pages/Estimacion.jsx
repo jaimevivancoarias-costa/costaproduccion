@@ -225,7 +225,9 @@ function resumenPiscina(f, ctx) {
 export default function Estimacion({ finca, esJefe, nombre }) {
   const [hasta, setHasta] = useState(() => { const d = domingoDe(hoyISO()); return d > hoyISO() ? hoyISO() : d })
   const cfg = useMemo(() => cfgFinca(finca.nombre), [finca.nombre])
-  const [meta, setMeta] = useState(() => { try { return Number(localStorage.getItem('metaEst|' + finca.id)) || cfg.meta } catch { return cfg.meta } })
+  // Meta de cosecha: una sola para todos (tabla meta_finca); la lee también el Resumen de producción.
+  const [meta, setMeta] = useState(cfg.meta)
+  const metaGuardada = useRef(null)
   const [ciclos, setCiclos] = useState([])
   const [sel, setSel] = useState('')
   const [valida, setValida] = useState({})     // cicloId -> { fuente, valor_lb }
@@ -278,7 +280,22 @@ export default function Estimacion({ finca, esJefe, nombre }) {
   const [rechazando, setRechazando] = useState(null) // id de solicitud en rechazo
   const [rechCod, setRechCod] = useState(''); const [rechTxt, setRechTxt] = useState('')
 
-  useEffect(() => { try { localStorage.setItem('metaEst|' + finca.id, String(meta)) } catch (e) { /* sin storage */ } }, [meta, finca.id])
+  useEffect(() => {
+    let vivo = true
+    metaGuardada.current = null
+    supabase.schema('produccion').from('meta_finca').select('meta_g').eq('finca_id', finca.id).maybeSingle()
+      .then(({ data }) => { if (!vivo) return; const m = Number(data?.meta_g) || cfg.meta; metaGuardada.current = m; setMeta(m) })
+    return () => { vivo = false }
+  }, [finca.id, cfg.meta])
+  // Guardar la meta cuando alguien la cambia (espera a que termine de escribir).
+  useEffect(() => {
+    if (metaGuardada.current == null || Number(meta) === metaGuardada.current || !(Number(meta) > 0 && Number(meta) < 100)) return
+    const t = setTimeout(() => {
+      supabase.schema('produccion').from('meta_finca').upsert({ finca_id: finca.id, meta_g: Number(meta), actualizado_en: new Date().toISOString() })
+        .then(({ error }) => { if (!error) metaGuardada.current = Number(meta) })
+    }, 900)
+    return () => clearTimeout(t)
+  }, [meta, finca.id])
   useEffect(() => { supabase.auth.getUser().then(({ data }) => setUserId(data?.user?.id || null)) }, [])
   useEffect(() => { try { localStorage.setItem('baseCosto|' + finca.id, baseCosto) } catch { /* sin storage */ } }, [baseCosto, finca.id])
   useEffect(() => { try { localStorage.setItem('mesesProm|' + finca.id, String(mesesProm)) } catch { /* sin storage */ } }, [mesesProm, finca.id])

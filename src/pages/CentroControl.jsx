@@ -57,7 +57,7 @@ export default function CentroControl({ onAbrirFinca }) {
     let vivo = true
     ;(async () => {
       const db = supabase.schema('produccion')
-      const [a, b, c, x, pc, par, cq] = await Promise.all([
+      const [a, b, c, x, pc, par, cq, mf] = await Promise.all([
         db.rpc('fn_cc_piscinas', { p_finca: null }),
         db.rpc('fn_cc_fca_cerrados', { p_finca: null, p_desde: sumarDias(hoyISO(), -180) }),
         db.rpc('fn_cc_plata', { p_finca: null }),
@@ -65,11 +65,13 @@ export default function CentroControl({ onAbrirFinca }) {
         db.from('precio_camaron').select('tipo, orden, precio').order('orden'),
         db.from('parametro').select('clave, valor').in('clave', ['rend_entero', 'rend_cola', 'cv_talla']),
         db.from('cuadro_mes').select('finca_id, anio, mes, hadia_total, hadia_real'),
+        db.from('meta_finca').select('finca_id, meta_g'),
       ])
       if (!vivo) return
       if (a.error) { setError(a.error.message); setPisc([]); return }
       // Meta de cosecha de cada finca = la que se escribe en Estimación.
-      setPisc((a.data || []).map(p => ({ ...p, meta: metaFinca(p.finca_id, p.finca) })))
+      const metas = Object.fromEntries((mf.data || []).map(r => [r.finca_id, r.meta_g]))
+      setPisc((a.data || []).map(p => ({ ...p, meta: metaFinca(p.finca_id, p.finca, metas) })))
       setCuadro(cq.data || [])
       setCiclos(b.data || [])
       setPlataRaw(c.data || [])
@@ -165,6 +167,18 @@ export default function CentroControl({ onAbrirFinca }) {
         </span>
       </div>
       {error && <div style={{ ...card, color: ROJO, marginBottom: '12px' }}>No se pudo cargar: {error}</div>}
+      {/* Aviso al jefe: piscinas sin tolvas cargadas (sin eso no sale lb por tolva ni capacidad). */}
+      {(() => {
+        const sin = pisc.filter(p => !(Number(xDe[p.ciclo_id]?.tolvas) > 0))
+        if (!pisc.length || !sin.length) return null
+        const fincasSin = [...new Set(sin.map(p => p.finca))]
+        return (
+          <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start', background: '#FBF5E9', border: '0.5px solid #ecd9b4', borderRadius: '10px', padding: '10px 14px', marginBottom: '12px', fontSize: '12.5px', color: '#6b5a3a', lineHeight: 1.5 }}>
+            <span style={{ color: AMBAR, fontWeight: 600 }}>!</span>
+            <span><b style={{ fontWeight: 500, color: AMBAR }}>Faltan tolvas en {sin.length} de {pisc.length} piscinas</b> ({fincasSin.length === opciones.fincas.length ? 'todas las fincas' : fincasSin.join(', ')}). Sin ese dato no sale lb por tolva ni la capacidad. Se cargan en Estimación › Tolvas › configurar.</span>
+          </div>
+        )
+      })()}
 
       <Filtros f={f} setF={setF} opciones={opciones} nombres={nombres} visibles={visibles.length} total={pisc.length} />
 
