@@ -50,7 +50,7 @@ export function AuthProvider({ children }) {
       // refrescar (refresh token inválido), getUser da 403 → cerrar sesión y
       // mandar a login, en vez de dejar todo dando 403 con la pantalla cargada.
       const { data: { user: u }, error: eU } = await supabase.auth.getUser()
-      if (eU || !u) { try { await supabase.auth.signOut() } catch { /* sin sesión */ } setUser(null); setCargando(false); return }
+      if (eU || !u) { try { await supabase.auth.signOut({ scope: 'local' }) } catch { /* sin sesión */ } setUser(null); setCargando(false); return }
 
       setUser(u)
       await Promise.all([cargarNombre(u.id), cargarPermisos()])
@@ -122,7 +122,7 @@ export function AuthProvider({ children }) {
   }
 
   async function logout() {
-    await supabase.auth.signOut()
+    await supabase.auth.signOut({ scope: 'local' })
     setUser(null)
     setNombre(null)
     setFincas([])
