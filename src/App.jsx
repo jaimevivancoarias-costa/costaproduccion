@@ -18,7 +18,7 @@ import Diesel from './pages/Diesel'
 import Historial from './pages/Historial'
 import Estimacion from './pages/Estimacion'
 import CentroControl from './pages/CentroControl'
-import CuadroPresupuestal from './pages/CuadroPresupuestal'
+import CuadroPresupuestal, { DashboardPresupuestal } from './pages/CuadroPresupuestal'
 import Catalogo from './pages/Catalogo'
 import EnConstruccion from './pages/EnConstruccion'
 
@@ -49,6 +49,7 @@ const GRUPOS = [
     { id: 'estimacion', nombre: 'Estimación',     icono: 'diana', soloJefe: true },
   ] },
   { titulo: 'Análisis', items: [
+    { id: 'dashboard',  nombre: 'Dashboard presupuestal', icono: 'dona', soloJefe: true },
     { id: 'resumen',    nombre: 'Resumen',        icono: 'grid', soloJefe: true },
     { id: 'reportes',   nombre: 'Reportes',       icono: 'barras', soloJefe: true },
     { id: 'costos',     nombre: 'Costos',         icono: 'moneda', soloJefe: true },
@@ -65,6 +66,7 @@ const lsSet = (k, v) => { try { localStorage.setItem(k, v) } catch { /* sin stor
 function Icono({ tipo }) {
   const p = { width: 15, height: 15, viewBox: '0 0 16 16', fill: 'none',
               stroke: 'currentColor', strokeWidth: 1.5 }
+  if (tipo === 'dona') return <svg {...p}><circle cx="8" cy="8" r="6"/><circle cx="8" cy="8" r="2.5"/><path d="M8 2v3.5M10.2 9.2l3 2"/></svg>
   if (tipo === 'grid') return <svg {...p}><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg>
   if (tipo === 'pulso') return <svg {...p}><path d="M1.5 8.5h3l1.5-4 2.5 7 1.8-4.5 1 1.5h3.2"/></svg>
   if (tipo === 'diana') return <svg {...p}><circle cx="8" cy="8" r="6"/><circle cx="8" cy="8" r="3"/><circle cx="8" cy="8" r="0.5" fill="currentColor"/></svg>
@@ -552,6 +554,8 @@ export default function App() {
             <CentroControl fincas={fincas} onAbrirFinca={fid => { setFincaId(fid); irModulo('estimacion') }} />
           ) : tabId === 'estimacion' ? (
             <Estimacion key={finca.id} finca={finca} esJefe={esJefe} nombre={nombre} />
+          ) : tabId === 'dashboard' ? (
+            <DashboardPresupuestal fincas={fincas} />
           ) : tabId === 'cuadro' ? (
             <CuadroPresupuestal key={finca.id} finca={finca} fincas={fincas} esJefe={esJefe} nombre={nombre} />
           ) : (
