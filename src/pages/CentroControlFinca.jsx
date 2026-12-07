@@ -3,18 +3,21 @@ import { supabase } from '../lib/supabase'
 import { cortita } from '../lib/fechas'
 import { accionDe, accionPrincipal, ACCIONES, META_G, COLUMNAS_DIAS, columnaDias, alertasDensidad, pesoEntradaTipico, mediana } from '../lib/centroControl'
 import GraficoCrecimiento from '../components/GraficoCrecimiento'
-import { NAVY, GRIS, VERDE, AMBAR, BORDE, TONO, num1, num2, num0, pct0, signo, flecha, fcaTono, desTono, card, titulo, enlace, Pill, Kpi, Migas } from '../components/ccUi'
+import { NAVY, GRIS, VERDE, AMBAR, ROJO, BORDE, TONO, num1, num2, num0, pct0, signo, flecha, fcaTono, desTono, card, titulo, enlace, Pill, Kpi, Migas, dinero } from '../components/ccUi'
+import { DIAS_RIESGO } from '../lib/ccPlata'
 
 // Centro de Control · pantalla Finca (jefe de finca).
 // Gráfico días vs peso con la banda de la curva + piscinas en columnas por días de engorde,
 // ordenadas por desviación (las más atrasadas arriba). Clic en una piscina → su detalle.
-export default function CentroControlFinca({ finca, fca, onPiscina, onVolver, onEstimacion }) {
+export default function CentroControlFinca({ finca, fca, plata = {}, onPiscina, onVolver, onEstimacion }) {
   const { ps, r } = finca
   const [banda, setBanda] = useState([])
   const w0 = useMemo(() => pesoEntradaTipico(ps), [ps])
   const densidad = useMemo(() => alertasDensidad(ps), [ps])
   const densMed = useMemo(() => mediana(ps.map(p => Number(p.densidad_ini)).filter(x => x > 0)), [ps])
   const ap = accionPrincipal(r.acciones)
+  const valor = ps.reduce((t, p) => t + (plata[p.ciclo_id]?.ingHoy || 0), 0)
+  const riesgo = ps.reduce((t, p) => t + (plata[p.ciclo_id]?.riesgo || 0), 0)
   // La banda llega un poco más allá de la piscina más vieja (mín. 40, máx. 90 días).
   const diasBanda = Math.min(90, Math.max(40, Math.max(0, ...ps.map(p => Number(p.dias) || 0)) + 10))
 
@@ -52,6 +55,8 @@ export default function CentroControlFinca({ finca, fca, onPiscina, onVolver, on
         <Kpi label="Cobertura de datos" valor={pct0(r.cobertura)} color={r.cobertura != null && r.cobertura < 0.8 ? AMBAR : NAVY} sub="con peso de ≤10 días" />
         <Kpi label="FCA cerrados" valor={fca?.fca ? num2(fca.fca) : '—'} color={fca?.fca ? TONO[fcaTono(fca.fca)].col : GRIS} sub={fca?.n ? `${fca.n} ciclos · 6 meses` : 'sin ciclos cerrados'} />
         <Kpi label="Densidad inicial" valor={densMed ? num0(densMed) : '—'} sub="animales/ha (mediana)" />
+        <Kpi label="Valor en agua" valor={valor > 0 ? dinero(valor) : '—'} sub="si se cosechara todo hoy" />
+        <Kpi label={`En riesgo ${DIAS_RIESGO} días`} valor={riesgo > 0 ? dinero(riesgo) : '$0'} color={riesgo > 0 ? ROJO : VERDE} sub="si las lentas siguen a su ritmo" />
       </div>
 
       {/* Gráfico días vs peso */}
@@ -74,7 +79,7 @@ export default function CentroControlFinca({ finca, fca, onPiscina, onVolver, on
               <span>{COLUMNAS_DIAS[i]}</span><span>{col.length}</span>
             </div>
             {col.length === 0 && <div style={{ fontSize: '12px', color: '#b5c2ce', padding: '6px 2px' }}>Sin piscinas</div>}
-            {col.map(p => <TarjetaPiscina key={p.ciclo_id} p={p} dens={densidad[p.ciclo_id]} onClick={() => onPiscina(p)} />)}
+            {col.map(p => <TarjetaPiscina key={p.ciclo_id} p={p} pl={plata[p.ciclo_id]} dens={densidad[p.ciclo_id]} onClick={() => onPiscina(p)} />)}
           </div>
         ))}
       </div>
@@ -82,7 +87,7 @@ export default function CentroControlFinca({ finca, fca, onPiscina, onVolver, on
   )
 }
 
-function TarjetaPiscina({ p, dens, onClick }) {
+function TarjetaPiscina({ p, pl, dens, onClick }) {
   const t = TONO[p.estado] || TONO.gris
   const [fl, fc] = flecha(p.tendencia)
   const a = accionDe(p)
@@ -101,6 +106,9 @@ function TarjetaPiscina({ p, dens, onClick }) {
         {p.motivo}{a && ACCIONES[a].txt !== p.motivo ? ` · ${ACCIONES[a].txt}` : ''}
         {p.fecha_peso && <span style={{ color: GRIS }}> · peso {cortita(p.fecha_peso)}</span>}
       </div>
+      {pl && <div style={{ fontSize: '11px', color: GRIS, marginTop: '3px' }}>
+        {num0(pl.bio)} lb · {dinero(pl.ingHoy)}{pl.riesgo > 0 && <span style={{ color: ROJO }}> · en riesgo {dinero(pl.riesgo)}</span>}
+      </div>}
       {dens && <div style={{ fontSize: '11px', color: AMBAR, marginTop: '3px' }}>Densidad {dens > 1 ? 'alta' : 'baja'}: {num0(p.densidad_ini)}/ha ({dens > 1 ? '+' : '−'}{Math.round(Math.abs(dens - 1) * 100)}% vs la finca)</div>}
     </button>
   )

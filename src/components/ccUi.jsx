@@ -13,6 +13,7 @@ export const TONO = {
 export const num1 = n => Number(n || 0).toLocaleString('es-EC', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 export const num2 = n => Number(n || 0).toLocaleString('es-EC', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 export const num0 = n => Math.round(Number(n || 0)).toLocaleString('es-EC')
+export const dinero = n => (Number(n) < 0 ? '−' : '') + '$' + Math.round(Math.abs(Number(n) || 0)).toLocaleString('es-EC')
 export const pct0 = n => n == null ? '—' : Math.round(Number(n) * 100) + '%'
 export const signo = n => (Number(n) > 0 ? '+' : Number(n) < 0 ? '−' : '') + num1(Math.abs(Number(n)))
 export const flecha = t => t === 'mejora' ? ['↑', VERDE] : t === 'empeora' ? ['↓', ROJO] : t === 'estable' ? ['→', GRIS] : ['', GRIS]
