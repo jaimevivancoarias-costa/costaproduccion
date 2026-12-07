@@ -1,7 +1,7 @@
 // Cálculos del Dashboard del Cuadro presupuestal (sin React ni Supabase).
 
-// Errores de escritura vistos en los rubros cargados. Solo ortografía y plural:
-// nombres que dicen cosas distintas NO se unen.
+// Formas distintas de escribir un mismo rubro: ortografía, plural u orden de
+// palabras. Nombres que dicen cosas distintas NO se unen.
 const ERRATAS = [
   [/\binventarior\b/g, 'inventario'],
   [/\byatch\b/g, 'yacht'],
@@ -10,6 +10,7 @@ const ERRATAS = [
   [/\bdeducubles\b/g, 'deducibles'],
   [/\bcontrol de pescas\b/g, 'control de pesca'],
   [/\bpedidos de trabajadores\b/g, 'pedido de trabajadores'],
+  [/\bcuadrilla pesca y estibas\b/g, 'cuadrilla estibas y pescas'],
 ]
 
 const sinPrefijo = (nombre, grupoLbl) => {
