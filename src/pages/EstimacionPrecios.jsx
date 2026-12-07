@@ -20,7 +20,7 @@ const card = { background: 'white', border: '0.5px solid ' + BORDE, borderRadius
 const inp = { padding: '7px 10px', fontSize: '14px', fontFamily: 'inherit', border: '0.5px solid ' + BORDE, borderRadius: '9px', boxSizing: 'border-box', width: '96px', textAlign: 'right', fontVariantNumeric: 'tabular-nums', color: NAVY }
 const botonSec = { background: 'white', border: '0.5px solid ' + BORDE, borderRadius: '9px', padding: '7px 13px', fontFamily: 'inherit', fontSize: '13px', color: NAVY, cursor: 'pointer' }
 const botonPri = { background: AZUL, color: 'white', border: 'none', borderRadius: '9px', padding: '9px 18px', fontFamily: 'inherit', fontSize: '14px', fontWeight: 500, cursor: 'pointer' }
-const G = '1fr 110px 120px'            // Talla · Precio · Último cambio
+const G = '1fr 100px 110px'            // Talla · Precio · Último cambio
 const GH = '150px 160px 1fr'           // Historial: Fecha · Quién · Qué cambió
 
 // Agrupa el historial por guardado (mismo minuto + misma persona), con "antes → ahora",
@@ -78,7 +78,7 @@ export default function EstimacionPrecios({ precioTmp, setPrecioTmp, onGuardar, 
   // Lista de tallas (entero o cola), igual a la de Precios de balanceado.
   // Se llama como función (no como componente) para que los inputs no pierdan el foco.
   const lista = ({ titulo, campo, tallas, tipo, unidad }) => (
-    <div style={{ flex: '1 1 300px', minWidth: 0 }}>
+    <div style={{ flex: '1 1 320px', maxWidth: '460px', minWidth: 0 }}>
       <div style={{ fontSize: '13px', fontWeight: 500, color: NAVY, marginBottom: '8px' }}>{titulo} <span style={{ fontWeight: 400, color: GRIS, fontSize: '12px' }}>· {unidad}</span></div>
       <div style={{ display: 'grid', gridTemplateColumns: G, gap: '12px', padding: '0 0 8px', fontSize: '11px', color: GRIS, borderBottom: '0.5px solid #eef3f7' }}>
         <div>Talla</div><div style={{ textAlign: 'right' }}>Precio</div><div style={{ textAlign: 'right' }}>Último cambio</div>
@@ -106,22 +106,22 @@ export default function EstimacionPrecios({ precioTmp, setPrecioTmp, onGuardar, 
   const grupos = hist ? (verTodo ? hist.grupos : hist.grupos.slice(0, 8)) : []
 
   return (
-    <div>
-      <div style={{ fontSize: '12.5px', color: GRIS, marginBottom: '10px' }}>
+    <div style={{ padding: '1.4rem 1.5rem', maxWidth: '1280px', background: '#eef2f6', minHeight: 'calc(100vh - 56px)', color: NAVY }}>
+      {/* Encabezado como el resto de páginas: migas, título, subtítulo y acción a la derecha */}
+      <div style={{ fontSize: '12.5px', color: GRIS, marginBottom: '6px' }}>
         <button onClick={onVolver} style={{ background: 'none', border: 'none', padding: 0, color: AZUL, cursor: 'pointer', fontFamily: 'inherit', fontSize: '12.5px' }}>Estimación</button> › Precios de venta
       </div>
-
-      <div style={card}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap', marginBottom: '14px' }}>
-          <div>
-            <h3 style={{ fontSize: '15px', fontWeight: 500, margin: '0 0 4px', color: NAVY }}>Precios de venta</h3>
-            <p style={{ fontSize: '13px', color: GRIS, margin: 0, maxWidth: '560px' }}>
-              Precio del camarón por talla para la Rentabilidad. {puedeEditar ? 'Cada cambio queda en el historial.' : 'Solo un jefe puede cambiarlos.'}
-            </p>
-          </div>
-          {puedeEditar && !editando && <button onClick={() => setEditando(true)} style={botonSec}>Cambiar precios</button>}
+      <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', marginBottom: '16px' }}>
+        <div>
+          <h2 style={{ fontSize: '19px', fontWeight: 500, margin: '0 0 2px', color: NAVY }}>Precios de venta</h2>
+          <p style={{ fontSize: '12.5px', color: GRIS, margin: 0 }}>
+            Precio del camarón por talla para la Rentabilidad. {puedeEditar ? 'Cada cambio queda en el historial.' : 'Solo un jefe puede cambiarlos.'}
+          </p>
         </div>
+        {puedeEditar && !editando && <button onClick={() => setEditando(true)} style={botonSec}>Cambiar precios</button>}
+      </div>
 
+      <div style={{ ...card, padding: '20px 24px' }}>
         {aviso && (
           <div style={{ borderRadius: '9px', padding: '10px 13px', fontSize: '13px', marginBottom: '12px', background: aviso.tipo === 'error' ? '#FBEAEA' : '#E1F5EE', color: aviso.tipo === 'error' ? ROJO : VERDE }}>{aviso.texto}</div>
         )}
@@ -138,7 +138,7 @@ export default function EstimacionPrecios({ precioTmp, setPrecioTmp, onGuardar, 
           ))}
         </div>
 
-        <div style={{ display: 'flex', gap: '36px', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: '28px 64px', flexWrap: 'wrap' }}>
           {lista({ titulo: 'Entero', campo: 'enteroLista', tallas: ENT_TALLAS, tipo: 'entero', unidad: '$/kg, piezas por kg' })}
           {lista({ titulo: 'Cola', campo: 'colaLista', tallas: COLA_TALLAS, tipo: 'cola', unidad: '$/lb, piezas por lb' })}
         </div>
@@ -153,7 +153,7 @@ export default function EstimacionPrecios({ precioTmp, setPrecioTmp, onGuardar, 
       </div>
 
       {/* Historial */}
-      <div style={card}>
+      <div style={{ ...card, padding: '20px 24px' }}>
         <h3 style={{ fontSize: '15px', fontWeight: 500, margin: '0 0 12px', color: NAVY }}>Historial de cambios</h3>
         <div style={{ display: 'grid', gridTemplateColumns: GH, gap: '12px', padding: '0 0 8px', fontSize: '11px', color: GRIS, borderBottom: '0.5px solid #eef3f7' }}>
           <div>Fecha</div><div>Quién</div><div>Qué cambió</div>
