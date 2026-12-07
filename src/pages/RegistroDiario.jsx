@@ -90,6 +90,8 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
   const celdasOriginales = useRef({})
   // Saldo disponible por producto (en sacos), para no dejar consumir sin stock.
   const [saldoBal, setSaldoBal] = useState({})
+  // Libras de cada ciclo ANTES de la semana que se está mirando (ciclo_id -> lb).
+  const [previoCiclo, setPrevioCiclo] = useState({})
   // Filtro: ver solo piscinas/días donde se aplicó este producto.
   const [filtros, setFiltros] = useState([])   // ids de balanceados a filtrar (varios)
   const [filtrosPisc, setFiltrosPisc] = useState([])  // piscinaIds a mostrar (multi-select)
@@ -292,6 +294,7 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
       } else { setSolReapertura([]) }
 
       const ids = lista.map(p => p.piscinaId)
+      const idsCiclo = lista.map(p => p.cicloId).filter(Boolean)
 
       // Segunda tanda: todo lo que necesitaba saber las piscinas. El
       // acumulado del ciclo se pide sumado por la base. Antes se traian
@@ -302,6 +305,7 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
         { data: evs1 },
         { data: alim, error: eAlim },
         { data: saldosB },
+        { data: previos, error: ePrevios },
       ] = await Promise.all([
         ids.length ? supabase.schema('produccion').from('evento')
           .select('id, tipo, fecha, libras, piscina_origen_id, ciclo_id')
@@ -313,7 +317,12 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
           .in('piscina_id', ids).gte('fecha', lunes).lte('fecha', domingo)
           : Promise.resolve({ data: [] }),
         supabase.schema('produccion').rpc('fn_saldo_balanceado', { p_finca: finca.id, p_hasta: domingo }),
+        idsCiclo.length
+          ? supabase.schema('produccion').rpc('fn_acumulado_ciclos', { p_ciclos: idsCiclo, p_hasta: sumarDias(lunes, -1) })
+          : Promise.resolve({ data: [] }),
       ])
+      if (ePrevios) throw new Error('No se pudo leer el acumulado de los ciclos. ' + ePrevios.message)
+      setPrevioCiclo(Object.fromEntries((previos || []).map(r => [r.ciclo_id, Number(r.libras)])))
 
       // Saldo disponible por producto (en sacos), para el chequeo de stock.
       const sb = {}
@@ -554,6 +563,12 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
     fechas.reduce((s, f) => s + librasCelda(cel(p, f)), 0)
   const totalDia = f =>
     piscinas.reduce((s, p) => s + librasCelda(cel(p, f)), 0)
+  // Acumulado del ciclo hasta el domingo de esta semana: lo anterior + lo de la
+  // cuadrícula. Solo los días de ESTE ciclo (en la semana pudo haber otro antes).
+  const acumuladoPiscina = p => !p.cicloId ? 0 : (previoCiclo[p.cicloId] || 0) + fechas
+    .filter(f => f >= p.fechaOcupacion && (!p.fechaCierre || f <= p.fechaCierre))
+    .reduce((s, f) => s + librasCelda(cel(p, f)), 0)
+  const totalAcumulado = piscinas.reduce((s, p) => s + acumuladoPiscina(p), 0)
 
   // ---- Desglose de balanceado de la semana (panel debajo de la cuadrícula) ----
   // Se arma desde las mismas celdas (libras por producto).
@@ -979,9 +994,9 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
     .filter(p => !filtrosPisc.length || filtrosPisc.includes(p.piscinaId))
 
   const COLS_BASE = '190px 140px'
-  const COLS_DIAS = 'repeat(7, minmax(116px, 1fr)) 96px'
+  const COLS_DIAS = 'repeat(7, minmax(116px, 1fr)) 96px 110px'
   const COLS = `${COLS_BASE} ${COLS_DIAS}`
-  const ANCHO = '1238px'
+  const ANCHO = '1348px'
   // Resumen del estado de la piscina para la etiqueta colapsada.
   const estadoResumen = p => {
     if (!p.cicloId || p.cosechadaEstaSemana) return { txt: 'Vacía', bg: '#e7f4ef', color: '#0F6E56' }
@@ -1132,6 +1147,7 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
                     )
                   })}
                   <Th>Total semana</Th>
+                  <Th>Acumulado</Th>
                 </div>
 
                 {visibles.map((p, i) => (
@@ -1195,6 +1211,12 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
                       <>
                         <span style={{ fontWeight: 500 }}>{miles(totalPiscina(p))}</span>
                         <div style={{ fontSize: '11px', color: GRIS }}>{(totalPiscina(p) / lps).toFixed(1)} sacos</div>
+                      </>
+                    ) : ''}</Td>
+                    <Td>{acumuladoPiscina(p) ? (
+                      <>
+                        <span style={{ fontWeight: 500 }}>{miles(acumuladoPiscina(p))}</span>
+                        <div style={{ fontSize: '11px', color: GRIS }}>{(acumuladoPiscina(p) / lps).toFixed(1)} sacos</div>
                       </>
                     ) : ''}</Td>
                   </div>
@@ -1312,6 +1334,10 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
                   <Td fondo="#fafcfd">
                     <span style={{ fontWeight: 500, fontSize: '16px' }}>{miles(totalSemana)}</span>
                     <div style={{ fontSize: '11px', color: GRIS }}>{(totalSemana / lps).toFixed(1)} sacos</div>
+                  </Td>
+                  <Td fondo="#fafcfd">
+                    <span style={{ fontWeight: 500, fontSize: '16px' }}>{miles(totalAcumulado)}</span>
+                    <div style={{ fontSize: '11px', color: GRIS }}>{(totalAcumulado / lps).toFixed(1)} sacos</div>
                   </Td>
                 </div>
               </div>
