@@ -237,7 +237,7 @@ export default function CentroControl({ onAbrirFinca }) {
                         <td style={{ ...td, textAlign: 'left' }}><Pill tono={ap.tipo ? ACCIONES[ap.tipo].col : 'verde'}>{ap.txt}</Pill></td>
                       </tr>
                       {on && (
-                        <tr><td colSpan={7} style={{ padding: '14px 18px 32px', background: 'white' }}>
+                        <tr><td colSpan={7} style={{ padding: '14px 18px 24px', background: '#f1f4f7' }}>
                           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', marginBottom: '8px' }}>
                             <span style={{ fontSize: '12px', color: GRIS }}>Piscinas de {x.nombre}</span>
                             <span style={{ display: 'flex', gap: '16px' }}>
