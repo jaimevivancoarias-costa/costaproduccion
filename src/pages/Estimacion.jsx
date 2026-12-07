@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef, Fragment } from 'react'
 import { supabase } from '../lib/supabase'
 import { traerTodo } from '../lib/traerTodo'
+import { finConsumo, ventana14, ventanaFlat, DIAS_MINIMOS } from '../lib/consumo'
 import { hoyISO, corta, cortita, lunesDe, sumarDias, miles, dinero } from '../lib/fechas'
 import { estimar, cfgFinca, PARAM, sobrevDe, proyectarAMeta } from '../lib/estimacion'
 import { TABLA_CRECIMIENTO } from '../lib/estimacionTabla'
@@ -35,84 +36,14 @@ function nivelBiomasa(difPct) {
 
 // Capacidad de biomasa por tolva (fija): cada tolva soporta 10.000 lb de biomasa.
 const CAP_TOLVA_LB = 10000
-// Ventana de consumo de 14 días. Separa últimos 7 y 7 anteriores, EXCLUYE los
-// ayunos del promedio (no son 0 de biomasa) y cuenta los días faltantes (sin
-// registro). Devuelve el promedio plano actual (simple) y el ponderado nuevo.
-function ventana14(rows, hasta) {
-  const desde = sumarDias(hasta, -13)
-  // Agrupa por día: suma libras de registros múltiples del mismo ciclo+fecha,
-  // y marca conflicto (alimentó + ayuno el mismo día) y posible duplicado (dos
-  // cifras idénticas). No deduplica: cada fila es un registro.
-  const porDia = {}
-  for (const r of (rows || [])) {
-    if (r.fecha < desde || r.fecha > hasta) continue
-    const d = (porDia[r.fecha] ||= { lb: 0, fed: false, ayuno: false, n: 0, vals: [] })
-    d.n++
-    if (r.ayuno) d.ayuno = true
-    else { d.lb += r.lb; d.fed = true; d.vals.push(r.lb) }
-  }
-  let sum7 = 0, fed7 = 0, sumP = 0, fedP = 0, alim = 0, ayuno = 0, falt = 0
-  let doc7 = 0, docP = 0, conflicto = 0, duplicado = 0, multi = 0
-  for (let i = 0; i < 14; i++) {
-    const d = porDia[sumarDias(hasta, -i)]
-    const rec = i < 7
-    if (!d) { falt++; continue }             // sin fila = faltante
-    if (d.n > 1) multi++
-    if (d.fed && d.ayuno) conflicto++
-    if (d.vals.length > 1 && new Set(d.vals).size < d.vals.length) duplicado++
-    if (d.fed) { alim++; if (rec) { sum7 += d.lb; fed7++; doc7++ } else { sumP += d.lb; fedP++; docP++ } }
-    else if (d.ayuno) { ayuno++; if (rec) doc7++; else docP++ }
-  }
-  const d7 = fed7 > 0 ? sum7 / fed7 : null
-  const dPrev = fedP > 0 ? sumP / fedP : null
-  const tend = (d7 != null && dPrev != null && dPrev > 0) ? d7 / dPrev - 1 : null
-  const simple = (sum7 + sumP) / 14   // método actual: faltantes y ayunos cuentan como 0
-  // Ponderado = suma reciente doble peso sobre suma anterior, dividido por los
-  // días ALIMENTADOS ponderados (NO el atajo /3, que falla si las semanas tienen
-  // distinto número de días válidos).
-  const denom = 2 * fed7 + fedP
-  const ponder = denom > 0 ? (2 * sum7 + sumP) / denom : 0
-  const documentados = doc7 + docP
-  // Dos validaciones separadas: cobertura (días documentados = alim + ayuno) y
-  // muestra biológica (días alimentados, el ayuno no es muestra).
-  const coberturaOk = doc7 >= 6 && documentados >= 12
-  const muestraOk = fed7 >= 4 && alim >= 8
-  const valido = coberturaOk && muestraOk
-  return { d7, dPrev, tend, simple, ponder, alim, ayuno, falt, documentados, doc7,
-    fed7, conflicto, duplicado, multi, coberturaOk, muestraOk, valido }
-}
-// Promedio PLANO de consumo, como el Excel: suma de libras de los últimos n días
-// dividida entre n. Los ayunos y los días sin registro cuentan como 0 (diluyen el
-// promedio, igual que el "consumo semanal" del Excel). Devuelve lb/día por cada
-// ventana (7, 14 y 21 días) para poder comparar escenarios lado a lado. Es la
-// fuente de consumo oficial del motor (la ventana elegida; por defecto 14).
-function ventanaFlat(rows, hasta) {
-  const porDia = {}
-  for (const r of (rows || [])) {
-    const d = (porDia[r.fecha] ||= { lb: 0, fed: false, ayuno: false })
-    if (r.ayuno) d.ayuno = true
-    else { d.lb += r.lb; d.fed = true }
-  }
-  const quiere = new Set([7, 14, 21])
-  const out = {}
-  let sum = 0, alim = 0, ayuno = 0, doc = 0, falt = 0
-  for (let i = 0; i < 21; i++) {
-    const d = porDia[sumarDias(hasta, -i)]
-    if (d) { if (d.fed) { sum += d.lb; alim++; doc++ } else if (d.ayuno) { ayuno++; doc++ } }
-    else falt++
-    const n = i + 1
-    if (quiere.has(n)) out[n] = { n, dia: sum / n, sum, alim, ayuno, doc, falt }
-  }
-  return out
-}
+const motivoInsuf = v => !v.semanaCompleta ? 'aún no completa una semana comiendo' : `solo ${v.fed7} día(s) con balanceado en la semana`
 // Estado de confiabilidad a partir de la ventana. Separa la ESTIMACIÓN (si se
 // puede calcular biomasa) del PLAN (si esa dosis se puede aplicar): los ayunos
 // no bloquean el cálculo, pero sí condicionan aplicar la dosis.
 //   0-2 ayunos: aplicable si lo demás pasa · 3-4: confirmar motivo antes de aplicar
-//   5+: solo simulación, revisión obligatoria · <4/7 alimentados o 0/7: no estima.
+//   5+: solo simulación, revisión obligatoria · sin semana completa o con muy pocas cargas: no estima.
 function confiabilidadDe(v) {
-  if (!v.coberturaOk) return { txt: `Faltan registros · ${v.documentados}/14 documentados`, color: ROJO, plan: 'bloqueado' }
-  if (!v.muestraOk) return { txt: `Pocos días alimentados · ${v.alim}/14 (${v.fed7}/7)`, color: ROJO, plan: 'bloqueado' }
+  if (!v.valido) return { txt: cap(motivoInsuf(v)), color: ROJO, plan: 'bloqueado' }
   const avisos = []
   let plan = 'aplicable'
   if (v.ayuno >= 5) { avisos.push(`simulación · revisión obligatoria (${v.ayuno} ayunos)`); plan = 'simulacion' }
@@ -149,7 +80,7 @@ function vigenciaDe(vald, fila, biomasaPonder, hasta) {
 function planEstadoDe({ est, v, bm, bloqueado, vig }) {
   if (!est || !v) return { k: 'bloqueado', txt: 'Sin datos', detalle: '', color: ROJO }
   if (bloqueado) {
-    const motivo = !v.valido ? (v.coberturaOk ? `pocos días alimentados (${v.alim}/14)` : `faltan registros (${v.documentados}/14)`) : 'biomasa en conflicto'
+    const motivo = !v.valido ? motivoInsuf(v) : 'biomasa en conflicto'
     return { k: 'bloqueado', txt: 'Bloqueado · valida la biomasa', detalle: cap(motivo), color: ROJO }
   }
   if (v.ayuno >= 5) return { k: 'simulacion', txt: 'Simulación · revisión obligatoria', detalle: `${v.ayuno} ayunos en la ventana`, color: ROJO }
@@ -278,7 +209,7 @@ export default function Estimacion({ finca, esJefe, nombre }) {
   const [ccPlata, setCcPlata] = useState({}) // cicloId -> fila de fn_cc_plata (para la tabla Hoy/7/14/21, igual que el Resumen)
   const [pest, setPest] = useState('biomasa') // pestaña de la vista por piscina: biomasa (+ plan) | rentabilidad
   const [rentDet, setRentDet] = useState(false) // detalle grande de rentabilidad (colapsado)
-  const [ventanaDias, setVentanaDias] = useState(14) // ventana de consumo oficial: 7 | 14 | 21 (plano, incluye ayunos)
+  const [ventanaDias, setVentanaDias] = useState(7) // ventana de consumo oficial: semanal (14 y 21 solo para comparar)
   const [pendiente, setPendiente] = useState({}) // cicloId -> solicitud pendiente de aprobación (esta semana)
   const [bandeja, setBandeja] = useState(false)   // panel de aprobaciones pendientes
   const [herrOpen, setHerrOpen] = useState(false) // menú Herramientas del encabezado
@@ -444,8 +375,9 @@ export default function Estimacion({ finca, esJefe, nombre }) {
       // quedaban con 0,5 g y sin punto de partida → 0,00 g/día y "117 días atrasado".
       const gEntrada = Number(c.gramaje_precria) > 0 ? Number(c.gramaje_precria) : (gEntDe[c.id] || null)
       const als = alDe[c.id] || []
-      const v = ventana14(alRawDe[c.id] || [], hasta)
-      const fl = ventanaFlat(alRawDe[c.id] || [], hasta)
+      const finCons = finConsumo(hasta, hoyISO())
+      const v = ventana14(alRawDe[c.id] || [], finCons)
+      const fl = ventanaFlat(alRawDe[c.id] || [], finCons)
       return {
         cicloId: c.id, piscinaId: c.piscina.id, nombre: c.piscina.nombre,
         area: Number(c.piscina.hectareas) || 0, tolvas: c.piscina.tolvas != null ? Number(c.piscina.tolvas) : null,
@@ -465,11 +397,10 @@ export default function Estimacion({ finca, esJefe, nombre }) {
         // desde que entró a la piscina con su peso de entrada.
         gIni: prev ? prev.peso : (gEntrada || 0), diasIni: prev ? diasEntre(siembra, prev.fecha) : 0,
         consumoAcum: als.reduce((t, r) => t + r.lb, 0),
-        // Consumo oficial (lb/semana) = promedio PLANO de la ventana elegida (14 por
-        // defecto), incluyendo ayunos como el Excel. consVentDe() lo recalcula según
-        // la ventana seleccionada. Si la ventana no cumple cobertura+muestra, el plan
-        // queda bloqueado (obliga validar a mano).
-        consumoVentana: (fl[14] ? fl[14].dia : 0) * 7,
+        // Consumo oficial (lb/semana) = lo cargado en los últimos 7 días. consVentDe()
+        // lo recalcula si se elige otra ventana. Sin semana completa o con muy pocas
+        // cargas, el plan queda bloqueado (obliga validar a mano).
+        consumoVentana: fl[7] ? fl[7].sum : 0, finCons,
         ventana: v, fl,
         alsRaw: alRawDe[c.id] || [],
         dias: diasEntre(siembra, hasta),
@@ -542,7 +473,7 @@ export default function Estimacion({ finca, esJefe, nombre }) {
   const diagnostico = useMemo(() => {
     if (!diag) return []
     return ciclos.map(f => {
-      const v = ventana14(f.alsRaw, hasta)
+      const v = ventana14(f.alsRaw, f.finCons)
       const base = {
         area: f.area, dias: f.dias, pl: f.pl, gramajeHoy: f.gramaje, consumoAcum: f.consumoAcum,
         larva: f.larva, gInicio: f.gIni, diasInicio: f.diasIni, meta, finca: cfg,
@@ -1164,12 +1095,10 @@ export default function Estimacion({ finca, esJefe, nombre }) {
               <div style={{ flex: 1 }}>
                 <span style={{ fontSize: '14.5px', fontWeight: 500, color: AMBAR }}>Datos de consumo insuficientes</span>
                 <div style={{ fontSize: '12.5px', color: '#9a7636', marginTop: '3px' }}>
-                  {v && (v.coberturaOk
-                    ? <>Solo <b>{v.alim}/14</b> días alimentados ({v.fed7}/7 en la última semana).</>
-                    : <>Solo <b>{v.documentados}/14</b> días con registro{v.falt > 0 ? <> (faltan {v.falt})</> : ''}.</>)}
+                  {v && <>{cap(motivoInsuf(v))}.</>}
                 </div>
                 <div style={{ background: 'white', border: '0.5px solid #ecd9b4', borderRadius: '9px', padding: '11px 13px', marginTop: '10px', fontSize: '12px', color: '#6b5a3a', lineHeight: 1.6 }}>
-                  Con tan pocos registros no sale una biomasa confiable. Completa el balanceado de la ventana o <b>valida la biomasa a mano</b> abajo. Mientras tanto, los sacos de abajo son solo <b>simulación</b>.
+                  Con eso no sale un consumo semanal confiable. Completa el Registro diario o <b>valida la biomasa a mano</b> abajo. Mientras tanto, los sacos de abajo son solo <b>simulación</b>.
                 </div>
               </div>
             </div>
@@ -1301,7 +1230,7 @@ export default function Estimacion({ finca, esJefe, nombre }) {
             <Caja>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '11px', flexWrap: 'wrap', gap: '6px' }}>
                 <Titulo sinMargen>Ventana de consumo</Titulo>
-                <span style={{ fontSize: '11px', color: '#9fb0bf' }}>Promedio plano, incluye ayunos · elige la oficial</span>
+                <span style={{ fontSize: '11px', color: '#9fb0bf' }}>Total del período ÷ días · la oficial es la semanal</span>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1.3fr repeat(3, 1fr)', gap: '0', fontSize: '12px', border: '0.5px solid ' + BORDE, borderRadius: '9px', overflow: 'hidden' }}>
                 <span style={{ ...celComp, color: '#9fb0bf', fontSize: '11px', background: '#f6f9fb' }}>Días</span>
@@ -1321,13 +1250,9 @@ export default function Estimacion({ finca, esJefe, nombre }) {
                 <span style={{ ...celComp, color: GRIS }}>Sobrevivencia</span>
                 {ventanas.map(w => <span key={w.n} style={{ ...celComp, textAlign: 'center', borderLeft: '0.5px solid #eef3f7', fontWeight: w.n === ventanaDias ? 600 : 400, color: w.n === ventanaDias ? NAVY : GRIS }}>{pct0(w.sobrev)}</span>)}
                 <span style={{ ...celComp, color: '#9fb0bf', fontSize: '10.5px' }}>Ayunos / sin dato</span>
-                {ventanas.map(w => <span key={w.n} style={{ ...celComp, textAlign: 'center', borderLeft: '0.5px solid #eef3f7', fontSize: '10.5px', color: w.falt > 0 ? AMBAR : '#9fb0bf', fontWeight: w.falt > 0 ? 500 : 400 }}>{w.ayuno} / {w.falt}</span>)}
+                {ventanas.map(w => <span key={w.n} style={{ ...celComp, textAlign: 'center', borderLeft: '0.5px solid #eef3f7', fontSize: '10.5px', color: '#9fb0bf' }}>{w.ayuno} / {w.falt}</span>)}
               </div>
-              {(() => { const w = ventanas.find(x => x.n === ventanaDias); return w && w.falt > 0 ? (
-                <div style={{ display: 'flex', gap: '9px', alignItems: 'flex-start', marginTop: '10px', padding: '10px 12px', background: '#FBF5E9', border: '0.5px solid #ecd9b4', borderRadius: '9px', fontSize: '12.5px', color: '#6b5a3a', lineHeight: 1.5 }}>
-                  <span style={{ color: AMBAR, fontWeight: 600 }}>!</span>
-                  <span><b style={{ fontWeight: 500, color: AMBAR }}>{w.falt} {w.falt === 1 ? 'día sin registro' : 'días sin registro'} en la ventana de {w.n} días.</b> Cuentan como 0 y bajan la biomasa (no son ayunos). Completa el Registro diario o elige otra ventana.</span>
-                </div>) : null })()}
+              <div style={{ marginTop: '8px', fontSize: '11px', color: '#9fb0bf' }}>Un día sin registro no se toma como ayuno: se usa el total cargado en el período.</div>
             </Caja>
           )}
 
@@ -1753,7 +1678,7 @@ function TablaDiagnostico({ filas, hasta }) {
                 <td style={td}>{dp(v)}</td>
                 <td style={{ ...td, color: tndCol(v) }}>{tnd(v)}</td>
                 <td style={{ ...td, color: GRIS }}>{miles(v.simple)}</td>
-                <td style={{ ...td, color: v.valido ? NAVY : GRIS }} title={v.valido ? '' : 'Simulación — no cumple cobertura (12/14 documentados) o muestra (8/14 alimentados)'}>{miles(v.ponder)}{!v.valido && <span style={{ fontSize: '10px', color: GRIS }}> simul.</span>}</td>
+                <td style={{ ...td, color: v.valido ? NAVY : GRIS }} title={v.valido ? '' : 'Simulación — sin semana completa o con muy pocas cargas'}>{miles(v.ponder)}{!v.valido && <span style={{ fontSize: '10px', color: GRIS }}> simul.</span>}</td>
                 <td style={{ ...td, color: GRIS }} title={v.multi > 0 ? `${v.multi} día(s) con 2+ registros (se suman)` : ''}>{v.alim} / {v.ayuno} / <span style={{ color: v.falt > 0 ? AMBAR : GRIS }}>{v.falt}</span>{v.multi > 0 && <span style={{ fontSize: '10px', color: AMBAR }}> · {v.multi}×2+</span>}</td>
                 <td style={td}>{v.valido ? <><span style={{ color: GRIS }}>{miles(bA)}</span> → {miles(bB)}</> : <span style={{ color: GRIS }}>—</span>}</td>
                 <td style={td}>{v.valido ? <><span style={{ color: GRIS }}>{Math.round(difA * 100)}%</span> → {Math.round(difB * 100)}%</> : <span style={{ color: GRIS }}>—</span>}</td>
@@ -1767,8 +1692,7 @@ function TablaDiagnostico({ filas, hasta }) {
       <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', margin: '12px 2px 0', fontSize: '11.5px', color: GRIS, lineHeight: 1.5 }}>
         <span><b style={{ fontWeight: 500, color: NAVY }}>Ponderado</b> = (2·Σreciente + Σanterior) ÷ (2·n reciente + n anterior) — con sumas y días alimentados, sin proyección por tendencia</span>
         <span><b style={{ fontWeight: 500, color: NAVY }}>Ayuno</b> se excluye del promedio (no cuenta como 0)</span>
-        <span><b style={{ fontWeight: 500, color: NAVY }}>Cobertura</b>: ≥6/7 y ≥12/14 días documentados (alimentado o ayuno; faltante = día sin fila)</span>
-        <span><b style={{ fontWeight: 500, color: NAVY }}>Muestra biológica</b>: ≥4/7 y ≥8/14 días alimentados</span>
+        <span><b style={{ fontWeight: 500, color: NAVY }}>Datos suficientes</b>: una semana completa comiendo y al menos {DIAS_MINIMOS} días con balanceado en ella</span>
       </div>
     </div>
   )
@@ -1971,12 +1895,10 @@ function Kpi({ k, v, u, color, nota, notaColor }) {
     </div>
   )
 }
-// Balanceado de la piscina en una sola tarjeta. La semana son los últimos 7 días
-// hasta la fecha de corte; si hoy todavía no se registra, termina ayer para no
-// contar un día vacío.
+// Balanceado de la piscina en una sola tarjeta, con la misma semana que usa la
+// biomasa por consumo.
 function KpiBalanceado({ fila, hasta }) {
-  const sinHoy = hasta === hoyISO() && !fila.alsRaw.some(r => r.fecha === hasta)
-  const fin = sinHoy ? sumarDias(hasta, -1) : hasta
+  const fin = finConsumo(hasta, hoyISO())
   const semana = ventanaFlat(fila.alsRaw, fin)[7].sum
   const haDia = fila.area > 0 ? semana / fila.area / 7 : null
   return (
