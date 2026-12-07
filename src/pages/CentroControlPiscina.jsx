@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react'
 import { supabase } from '../lib/supabase'
 import { cortita } from '../lib/fechas'
-import { accionDe, ACCIONES, META_G, ventana, mensajePiscina } from '../lib/centroControl'
+import { accionDe, ACCIONES, META_G, ventana, mensajePiscina, ritmoPropio } from '../lib/centroControl'
 import GraficoCrecimiento from '../components/GraficoCrecimiento'
 import { NAVY, AZUL, GRIS, VERDE, ROJO, BORDE, TONO, num1, num0, pct0, signo, flecha, card, titulo, Pill, Kpi, Migas } from '../components/ccUi'
 
@@ -31,6 +31,8 @@ export default function CentroControlPiscina({ p, onGrupo, onFinca }) {
   const a = accionDe(p)
   const [fl, fc] = flecha(p.tendencia)
   const v = ventana(proy, vent)
+  const lento = p.desemp != null && Number(p.desemp) < 0.9 && p.peso != null
+  const vPropio = lento ? ventana(ritmoPropio(proy, p.peso, p.desemp), vent) : null
   const msg = det ? mensajePiscina(p, proy) : ''
 
   // Crecimiento semanal entre muestreos consecutivos.
@@ -86,7 +88,10 @@ export default function CentroControlPiscina({ p, onGrupo, onFinca }) {
               {vent > 0 && p.peso != null && <span style={{ fontSize: '13px', color: VERDE }}>+{num1(v.med - Number(p.peso))} g desde el último peso</span>}
             </div>
           )}
-          <p style={{ fontSize: '11px', color: GRIS, margin: '6px 0 0' }}>A ritmo normal de la curva desde el último peso; el rango va de un crecimiento lento a uno rápido. La plata (cuánto cuesta esperar) viene en la siguiente parte.</p>
+          {v && vPropio && vent > 0 && (
+            <div style={{ fontSize: '13px', color: ROJO, marginTop: '4px' }}>A su ritmo actual ({pct0(p.desemp)} de lo normal): {num1(vPropio.med)} g</div>
+          )}
+          <p style={{ fontSize: '11px', color: GRIS, margin: '6px 0 0' }}>Número grande: ritmo normal de la curva desde el último peso; el rango va de lento a rápido. La plata (cuánto cuesta esperar) viene en la siguiente parte.</p>
         </div>
       )}
 
@@ -95,7 +100,7 @@ export default function CentroControlPiscina({ p, onGrupo, onFinca }) {
         <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', marginBottom: '6px' }}>
           <span style={titulo}>Crecimiento</span>
           <span style={{ fontSize: '11.5px', color: GRIS }}>
-            <span style={{ color: NAVY }}>●</span> muestreos · <span style={{ color: AZUL }}>◇</span> teórico · <span style={{ color: '#7fa7c9' }}>- -</span> curva esperada · <span style={{ color: VERDE }}>- -</span> proyección
+            <span style={{ color: NAVY }}>●</span> muestreos · <span style={{ color: AZUL }}>◇</span> teórico · <span style={{ color: '#7fa7c9' }}>- -</span> curva esperada · <span style={{ color: VERDE }}>- -</span> proyección{lento && <> · <span style={{ color: ROJO }}>- -</span> a su ritmo</>}
           </span>
         </div>
         {det == null ? <div style={{ fontSize: '13px', color: GRIS, padding: '30px 0' }}>Cargando…</div> : (
@@ -104,6 +109,7 @@ export default function CentroControlPiscina({ p, onGrupo, onFinca }) {
             lineas={[
               { pts: muestreos.map(m => ({ x: m.dia, y: Number(m.peso) })), color: NAVY },
               ...(proy.length && p.peso != null ? [{ pts: [{ x: p.dias_peso, y: Number(p.peso) }, ...proy.map(r => ({ x: r.dia, y: Number(r.med) }))], color: VERDE, dash: '6 4' }] : []),
+              ...(lento && proy.length ? [{ pts: [{ x: p.dias_peso, y: Number(p.peso) }, ...ritmoPropio(proy, p.peso, p.desemp).map(r => ({ x: r.dia, y: Number(r.med) }))], color: ROJO, dash: '3 4', ancho: 1.6 }] : []),
             ]}
             puntos={[
               ...muestreos.map(m => ({ x: m.dia, y: Number(m.peso), color: NAVY, title: `${num1(m.peso)} g · ${cortita(m.fecha)} · día ${m.dia}` })),
