@@ -1,5 +1,6 @@
 // Pruebas de las reglas del Centro de Control (acciones, resumen por finca, FCA).
-import { accionDe, resumenFinca, accionPrincipal, fraseDia, bandeja, fcaPorFinca, mediana } from './centroControl.js'
+import { accionDe, resumenFinca, accionPrincipal, fraseDia, bandeja, fcaPorFinca, mediana,
+  columnaDias, alertasDensidad, pesoEntradaTipico, ventana, diasAMeta, mensajePiscina } from './centroControl.js'
 
 let fallos = 0
 const ok = (cond, msg) => { if (cond) console.log('✓', msg); else { fallos++; console.error('✗', msg) } }
@@ -52,6 +53,23 @@ const fca = fcaPorFinca([
   { finca_id: 'A', tipo: 'raro', alimento_lb: 9999, cosecha_lb: 1 },
 ])
 ok(Math.abs(fca.A.fca - 450 / 300) < 1e-9 && fca.A.n === 2, 'FCA = Σalimento ÷ Σbiomasa producida, sin raros')
+
+// Pantalla Finca
+ok([0, 30, 31, 45, 46, 60, 61].map(columnaDias).join('') === '0011223', 'columnas por días de engorde')
+const al = alertasDensidad([{ ciclo_id: 'a', densidad_ini: 100 }, { ciclo_id: 'b', densidad_ini: 100 }, { ciclo_id: 'c', densidad_ini: 140 }, { ciclo_id: 'd', densidad_ini: 60 }])
+ok(!al.a && al.c && al.d && Object.keys(al).length === 2, 'densidad fuera de ±30% de la mediana')
+ok(pesoEntradaTipico([{ peso_entrada: 2 }, { peso_entrada: 200 }, { peso_entrada: 1, ancla_muestreo: true }]) === 2, 'peso de entrada típico ignora larvas/gramo y anclas')
+ok(pesoEntradaTipico([]) === 1.5, 'sin datos → 1,5 g')
+
+// Pantalla Piscina
+const proy = Array.from({ length: 36 }, (_, i) => ({ lo: 20 + i * 0.3, med: 20 + i * 0.5, hi: 20 + i * 0.7 }))
+ok(ventana(proy, 7).med === 23.5 && ventana(proy, 99) === null, 'ventana a N días')
+const dm = diasAMeta(proy)
+ok(dm.med === 20 && dm.rapido === 15 && dm.lento === 34, 'días a 30 g: normal, rápido y lento')
+ok(mensajePiscina({ estado: 'verde', peso: 27 }, proy).includes('lista para cosechar'), 'mensaje: lista para cosechar')
+ok(mensajePiscina({ estado: 'amarillo', peso: 20 }, proy).includes('~20 días (entre 15 y 34)'), 'mensaje: días a la meta con rango')
+ok(mensajePiscina({ estado: 'gris', motivo: 'Sin peso hace 12 días' }, proy).includes('muestrear'), 'mensaje: sin peso → muestrear')
+ok(mensajePiscina({ estado: 'rojo', peso: 10 }, proy.map(r => ({ lo: 10, med: 10, hi: 10 }))).includes('no llega'), 'mensaje: no llega en 5 semanas')
 
 if (fallos) { console.error(`\n${fallos} prueba(s) fallaron`); process.exit(1) }
 console.log('\nCentro de Control: todas las pruebas pasan')

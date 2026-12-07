@@ -1,32 +1,16 @@
-import { useState, useEffect, useMemo, Fragment } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { supabase } from '../lib/supabase'
-import { hoyISO, sumarDias, cortita } from '../lib/fechas'
-import { accionDe, resumenFinca, accionPrincipal, fraseDia, bandeja, fcaPorFinca, ACCIONES } from '../lib/centroControl'
+import { hoyISO, sumarDias } from '../lib/fechas'
+import { resumenFinca, accionPrincipal, fraseDia, bandeja, fcaPorFinca, ACCIONES } from '../lib/centroControl'
+import { NAVY, AZUL, GRIS, VERDE, AMBAR, ROJO, num1, num2, pct0, signo, flecha, fcaTono, desTono, card, Pill } from '../components/ccUi'
+import CentroControlFinca from './CentroControlFinca'
+import CentroControlPiscina from './CentroControlPiscina'
 
 // Centro de Control · vista Grupo (gerente). Todas las fincas que el usuario ve.
 // Arriba lo urgente (frase del día + bandeja de acciones); abajo cómo va cada finca.
+// Clic en una finca → pantalla Finca; clic en una acción o piscina → pantalla Piscina.
 // Los cálculos viven en la base (fn_cc_piscinas / fn_cc_fca_cerrados): la curva
 // es el crecimiento REAL por talla de las fincas (o la propia si tiene datos).
-
-const NAVY = '#022847', AZUL = '#0D6CB0', BORDE = '#dce6ef', GRIS = '#7d8fa0'
-const VERDE = '#0F6E56', AMBAR = '#854F0B', ROJO = '#8A2F2E'
-const TONO = {
-  verde: { col: VERDE, bg: '#E1F5EE' },
-  amarillo: { col: AMBAR, bg: '#FAEEDA' },
-  ambar: { col: AMBAR, bg: '#FAEEDA' },
-  rojo: { col: ROJO, bg: '#FCEBEB' },
-  gris: { col: GRIS, bg: '#eef2f6' },
-}
-const num1 = n => Number(n || 0).toLocaleString('es-EC', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
-const num2 = n => Number(n || 0).toLocaleString('es-EC', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-const pct0 = n => n == null ? '—' : Math.round(Number(n) * 100) + '%'
-const signo = n => (Number(n) > 0 ? '+' : Number(n) < 0 ? '−' : '') + num1(Math.abs(Number(n)))
-const flecha = t => t === 'mejora' ? ['↑', VERDE] : t === 'empeora' ? ['↓', ROJO] : t === 'estable' ? ['→', GRIS] : ['', GRIS]
-
-function Pill({ tono, children }) {
-  const t = TONO[tono] || TONO.gris
-  return <span style={{ display: 'inline-block', padding: '2px 9px', borderRadius: '6px', fontSize: '11.5px', fontWeight: 500, background: t.bg, color: t.col, whiteSpace: 'nowrap' }}>{children}</span>
-}
 
 // Detalle corto de una piscina para la bandeja.
 function detalleDe(p, a) {
@@ -43,7 +27,8 @@ export default function CentroControl({ fincas, onAbrirFinca }) {
   const [error, setError] = useState(null)
   const [hora, setHora] = useState(null)
   const [verTodas, setVerTodas] = useState(false)
-  const [abierta, setAbierta] = useState(null)
+  // Navegación interna: grupo → finca → piscina (se conserva al cambiar de pestaña).
+  const [vista, setVista] = useState({ finca: null, ciclo: null })
 
   useEffect(() => {
     let vivo = true
@@ -75,15 +60,28 @@ export default function CentroControl({ fincas, onAbrirFinca }) {
 
   if (pisc == null) return <div style={{ padding: '2rem 1.5rem', color: GRIS, fontSize: '13px' }}>Cargando el centro de control…</div>
 
-  const card = { background: 'white', border: '0.5px solid ' + BORDE, borderRadius: '12px', padding: '16px 18px' }
+  const marco = { padding: '1.4rem 1.5rem', maxWidth: '1180px', background: '#eef2f6', minHeight: 'calc(100vh - 56px)' }
+  const irGrupo = () => setVista({ finca: null, ciclo: null })
+  const irFinca = fid => setVista({ finca: fid, ciclo: null })
+  const irPiscina = p => setVista({ finca: p.finca_id, ciclo: p.ciclo_id })
+
+  const pSel = vista.ciclo && (pisc || []).find(p => p.ciclo_id === vista.ciclo)
+  if (pSel) return (
+    <div style={marco}><CentroControlPiscina p={pSel} onGrupo={irGrupo} onFinca={() => irFinca(pSel.finca_id)} /></div>
+  )
+  const fSel = vista.finca && porFinca.find(f => f.id === vista.finca)
+  if (fSel) return (
+    <div style={marco}>
+      <CentroControlFinca finca={fSel} fca={fca[fSel.id]} onPiscina={irPiscina} onVolver={irGrupo} onEstimacion={() => onAbrirFinca && onAbrirFinca(fSel.id)} />
+    </div>
+  )
+
   const th = { padding: '8px 8px', fontWeight: 500, fontSize: '11.5px', color: GRIS, textAlign: 'center', whiteSpace: 'nowrap' }
   const td = { padding: '10px 8px', fontSize: '13px', textAlign: 'center', borderTop: '0.5px solid #eef3f7' }
   const visibles = verTodas ? acciones : acciones.slice(0, 8)
-  const fcaTono = v => v == null ? 'gris' : v <= 1.5 ? 'verde' : v <= 1.7 ? 'amarillo' : 'rojo'
-  const desTono = v => v == null ? 'gris' : v >= 0.9 ? 'verde' : v >= 0.75 ? 'amarillo' : 'rojo'
 
   return (
-    <div style={{ padding: '1.4rem 1.5rem', maxWidth: '1180px', background: '#eef2f6', minHeight: 'calc(100vh - 56px)' }}>
+    <div style={marco}>
       <h2 style={{ fontSize: '19px', fontWeight: 500, margin: '0 0 2px', color: NAVY }}>Centro de control</h2>
       <p style={{ fontSize: '12.5px', color: GRIS, margin: '0 0 14px' }}>
         {porFinca.length} fincas · {frase.total} piscinas en engorde{hora ? ` · actualizado ${hora.toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' })}` : ''}
@@ -111,7 +109,7 @@ export default function CentroControl({ fincas, onAbrirFinca }) {
                     <b style={{ fontWeight: 500 }}>{p.finca} · {p.piscina}</b>
                     <span style={{ color: GRIS }}> · {detalleDe(p, a)}</span>
                   </span>
-                  <button onClick={() => onAbrirFinca && onAbrirFinca(p.finca_id)} style={{ background: 'none', border: 'none', fontFamily: 'inherit', fontSize: '12px', color: AZUL, cursor: 'pointer', fontWeight: 500, whiteSpace: 'nowrap' }}>Abrir ›</button>
+                  <button onClick={() => irPiscina(p)} style={{ background: 'none', border: 'none', fontFamily: 'inherit', fontSize: '12px', color: AZUL, cursor: 'pointer', fontWeight: 500, whiteSpace: 'nowrap' }}>Abrir ›</button>
                 </div>
               )
             })}
@@ -142,12 +140,10 @@ export default function CentroControl({ fincas, onAbrirFinca }) {
               {porFinca.map(f => {
                 const ap = accionPrincipal(f.r.acciones)
                 const fc = fca[f.id]
-                const on = abierta === f.id
                 return (
-                  <Fragment key={f.id}>
-                    <tr onClick={() => setAbierta(on ? null : f.id)} style={{ cursor: 'pointer', background: on ? '#f6f9fc' : 'white' }}>
+                    <tr key={f.id} onClick={() => irFinca(f.id)} style={{ cursor: 'pointer' }} title={`Ver ${f.nombre}`}>
                       <td style={{ ...td, textAlign: 'left', paddingLeft: '18px', fontWeight: 500, color: NAVY }}>
-                        <span style={{ color: GRIS, fontSize: '10px', marginRight: '6px' }}>{on ? '▾' : '▸'}</span>{f.nombre}
+                        {f.nombre} <span style={{ color: AZUL, fontSize: '12px', fontWeight: 400 }}>›</span>
                       </td>
                       <td style={td}>{f.r.total}</td>
                       <td style={td}>{f.r.enRitmo} <span style={{ color: GRIS }}>de {f.r.total}</span></td>
@@ -156,13 +152,6 @@ export default function CentroControl({ fincas, onAbrirFinca }) {
                       <td style={td}>{fc && fc.fca ? <><Pill tono={fcaTono(fc.fca)}>{num2(fc.fca)}</Pill> <span style={{ color: GRIS, fontSize: '11px' }}>{fc.n} ciclos</span></> : <span style={{ color: '#c9d3dc' }}>—</span>}</td>
                       <td style={{ ...td, textAlign: 'left' }}><Pill tono={ap.tipo ? ACCIONES[ap.tipo === 'datos' ? 'datos' : ap.tipo].col : 'verde'}>{ap.txt}</Pill></td>
                     </tr>
-                    {on && (
-                      <tr><td colSpan={7} style={{ padding: '4px 18px 14px', background: '#f6f9fc' }}>
-                        <PiscinasFinca ps={f.ps} />
-                        <button onClick={() => onAbrirFinca && onAbrirFinca(f.id)} style={{ marginTop: '8px', background: 'none', border: 'none', fontFamily: 'inherit', fontSize: '12.5px', color: AZUL, cursor: 'pointer', fontWeight: 500, padding: 0 }}>Abrir {f.nombre} en Estimación ›</button>
-                      </td></tr>
-                    )}
-                  </Fragment>
                 )
               })}
             </tbody>
@@ -175,42 +164,5 @@ export default function CentroControl({ fincas, onAbrirFinca }) {
         FCA solo de ciclos cerrados: el de piscinas en agua se infiere del consumo y no se compara.
       </p>
     </div>
-  )
-}
-
-// Piscinas de una finca (vista rápida; la pantalla por finca viene en la parte 3).
-function PiscinasFinca({ ps }) {
-  const orden = { rojo: 0, amarillo: 1, verde: 2, gris: 3 }
-  const lista = [...ps].sort((a, b) => orden[a.estado] - orden[b.estado] || Number(a.desv_pct ?? 0) - Number(b.desv_pct ?? 0))
-  const th = { padding: '6px 6px', fontWeight: 500, fontSize: '11px', color: GRIS, textAlign: 'center', whiteSpace: 'nowrap' }
-  const td = { padding: '7px 6px', fontSize: '12.5px', textAlign: 'center', borderTop: '0.5px solid #e6edf3' }
-  return (
-    <table style={{ width: '100%', borderCollapse: 'collapse', background: 'white', borderRadius: '8px' }}>
-      <thead><tr>
-        <th style={{ ...th, textAlign: 'left', paddingLeft: '10px' }}>Piscina</th>
-        <th style={th}>Días</th><th style={th}>Peso</th><th style={th}>Vs curva</th>
-        <th style={th}>Crece</th><th style={th}>Tendencia</th><th style={th}>Vs teórico</th>
-        <th style={{ ...th, textAlign: 'left' }}>Estado</th><th style={{ ...th, textAlign: 'left' }}>Acción</th>
-      </tr></thead>
-      <tbody>
-        {lista.map(p => {
-          const [fl, fc] = flecha(p.tendencia)
-          const a = accionDe(p)
-          return (
-            <tr key={p.ciclo_id}>
-              <td style={{ ...td, textAlign: 'left', paddingLeft: '10px', fontWeight: 500, color: NAVY }}>{p.piscina}</td>
-              <td style={td}>{p.dias}</td>
-              <td style={td}>{p.peso != null ? `${num1(p.peso)} g` : '—'}{p.fecha_peso && <div style={{ fontSize: '10.5px', color: GRIS }}>{cortita(p.fecha_peso)}</div>}</td>
-              <td style={{ ...td, color: p.desv_g == null ? '#c9d3dc' : p.desv_g >= 0 ? VERDE : NAVY }}>{p.desv_g != null ? <>{signo(p.desv_g)} g <span style={{ color: GRIS, fontSize: '11px' }}>({pct0(p.desv_pct)})</span></> : '—'}</td>
-              <td style={td}>{p.desemp != null ? pct0(p.desemp) : '—'}</td>
-              <td style={{ ...td, color: fc }}>{fl ? `${fl} ${p.tendencia}` : '—'}</td>
-              <td style={td}>{p.teorico_dif != null ? `${signo(p.teorico_dif)} g` : '—'}</td>
-              <td style={{ ...td, textAlign: 'left' }}><Pill tono={p.estado}>{p.motivo}</Pill></td>
-              <td style={{ ...td, textAlign: 'left', color: GRIS }}>{a ? ACCIONES[a].txt : '—'}</td>
-            </tr>
-          )
-        })}
-      </tbody>
-    </table>
   )
 }
