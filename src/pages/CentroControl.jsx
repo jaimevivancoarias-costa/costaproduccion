@@ -187,7 +187,7 @@ export default function CentroControl({ fincas, onAbrirFinca }) {
         La curva es el crecimiento real de sus fincas según la talla (la propia de la finca cuando tiene datos suficientes); llega a ~30 g a los 60 días de engorde.
         Semáforo: verde hasta 10% bajo la curva, amarillo 10–20%, rojo más de 20%; gris = faltan datos (no se evalúa).
         FCA solo de ciclos cerrados: el de piscinas en agua se infiere del consumo y no se compara.
-        Plata: biomasa por consumo (la de Estimación, o la validada si es de los últimos 14 días) × precio general a su talla; costo de esperar = ha·día real del Cuadro × ha × días + alimento extra (FCA 1,5).
+        Plata: biomasa por consumo (la de Estimación, o la validada si es de los últimos 14 días) × precio general a su talla; costo de esperar = ha·día real del Cuadro × ha × días + alimento extra (FCA 1,5). En riesgo = lo que dejan de ganar en 14 días las piscinas que crecen bajo 90% de lo normal (si tienen menos de 15 g, los días que se atrasan × su costo diario).
       </p>
     </div>
   )

@@ -7,6 +7,7 @@ import { estimar, cfgFinca, sobrevDe, PARAM } from './estimacion.js'
 import { precioPorGramaje } from './precios.js'
 
 export const FCA_ESPERADO = 1.5
+export const MIN_COSECHA_G = 15   // por debajo no se sugiere cosechar (talla poco comercial)
 export const DIAS_RIESGO = 14
 const SACO_DEF = 30.68
 const VALIDADA_VIGENTE_DIAS = 14
@@ -80,8 +81,17 @@ export function plataPiscina({ p, d, nombreFinca, precioOpts, hoy }) {
   const lento = p.desemp != null && Number(p.desemp) < 0.9 && p.estado !== 'gris'
   const propio = {}
   if (lento) for (const n of [7, 14, 21]) propio[n] = esperar({ p, d, bio, n, propio: true, precioOpts, haDia })
-  // Margen en riesgo: lo que se deja de ganar en 14 días si sigue creciendo a su ritmo.
-  const riesgo = lento && ventanas[DIAS_RIESGO] && propio[DIAS_RIESGO] ? Math.max(0, ventanas[DIAS_RIESGO].neto - propio[DIAS_RIESGO].neto) : 0
+  // Margen en riesgo a 14 días si sigue creciendo a su ritmo:
+  //  · ≥15 g (cosechable pronto): lo que se deja de ganar vs crecer normal.
+  //  · <15 g: días de atraso × costo diario de la piscina (ha·día × ha); su precio
+  //    a esa talla no es una venta real en 14 días.
+  let riesgo = 0
+  if (lento && gHoy >= MIN_COSECHA_G && ventanas[DIAS_RIESGO] && propio[DIAS_RIESGO]) {
+    riesgo = Math.max(0, ventanas[DIAS_RIESGO].neto - propio[DIAS_RIESGO].neto)
+  } else if (lento) {
+    const k = Math.min(1, Math.max(0.3, Number(p.desemp)))
+    riesgo = DIAS_RIESGO * (1 - k) * haDia * ha
+  }
   return {
     bio, gHoy, fuente: b.fuente, haDia, haDiaMes: d.hadia_mes, precio, ingHoy, costo, utilidadHoy: ingHoy - costo,
     ventanas, propio: lento ? propio : null, riesgo,
@@ -98,7 +108,6 @@ export function mejorVentana(pl) {
 }
 
 // Frase de plata: "Cosecha entre hoy y 7 días; esperar 14 te cuesta ~$X" o "esperar 14 suma ~$X".
-export const MIN_COSECHA_G = 15   // por debajo no se sugiere cosechar (talla poco comercial)
 export function frasePlata(pl, fmt = n => '$' + Math.round(n).toLocaleString('es-EC')) {
   if (!pl || !(pl.gHoy >= MIN_COSECHA_G)) return null
   const v = pl.propio || pl.ventanas

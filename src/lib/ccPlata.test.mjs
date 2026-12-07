@@ -37,6 +37,8 @@ ok(pl.haDia === 50 && pl.riesgo === 0 && pl.propio === null, 'en ritmo: sin ries
 ok(cerca(pl.costo, 3 * 2000000 / 1000 + 30000 + 50 * 10 * 60), 'costo acumulado = larva + alimento FIFO + ha·día × ha × días')
 const lenta = plataPiscina({ p: { ...p, desemp: 0.6, estado: 'rojo' }, d, nombreFinca: 'LANGISA', precioOpts: {}, hoy: HOY })
 ok(lenta.riesgo > 0 && lenta.propio, 'lenta: margen en riesgo > 0')
+const chica = plataPiscina({ p: { ...p, peso: 7, desemp: 0.5, estado: 'rojo' }, d: { ...d, g_hoy: 7.5, g7: 11, g14: 14.5, g21: 18.5 }, nombreFinca: 'LANGISA', precioOpts: {}, hoy: HOY })
+ok(Math.abs(chica.riesgo - 14 * 0.5 * 50 * 10) < 1e-6, 'chica (<15 g): riesgo = días de atraso × ha·día × ha')
 ok(plataPiscina({ p, d: { ...d, hadia_real: null }, nombreFinca: 'LANGISA', precioOpts: {}, hoy: HOY }).haDia === 60, 'sin Cuadro → ha·día de respaldo de la finca')
 
 // Mejor ventana y frase
