@@ -2,7 +2,8 @@ import { useState, useEffect, useMemo } from 'react'
 import { supabase } from '../lib/supabase'
 import { hoyISO, sumarDias } from '../lib/fechas'
 import { resumenFinca, accionPrincipal, fraseDia, bandeja, fcaPorFinca, ACCIONES } from '../lib/centroControl'
-import { NAVY, AZUL, GRIS, VERDE, AMBAR, ROJO, num1, num2, pct0, signo, flecha, fcaTono, desTono, card, Pill } from '../components/ccUi'
+import { NAVY, AZUL, GRIS, VERDE, AMBAR, ROJO, num1, num2, pct0, signo, flecha, fcaTono, desTono, card, Pill, dinero } from '../components/ccUi'
+import { plataPiscina, precioOptsDe, frasePlata, DIAS_RIESGO } from '../lib/ccPlata'
 import CentroControlFinca from './CentroControlFinca'
 import CentroControlPiscina from './CentroControlPiscina'
 
@@ -24,6 +25,8 @@ function detalleDe(p, a) {
 export default function CentroControl({ fincas, onAbrirFinca }) {
   const [pisc, setPisc] = useState(null)
   const [ciclos, setCiclos] = useState([])
+  const [plataRaw, setPlataRaw] = useState([])
+  const [precioOpts, setPrecioOpts] = useState({})
   const [error, setError] = useState(null)
   const [hora, setHora] = useState(null)
   const [verTodas, setVerTodas] = useState(false)
@@ -33,14 +36,20 @@ export default function CentroControl({ fincas, onAbrirFinca }) {
   useEffect(() => {
     let vivo = true
     ;(async () => {
-      const [a, b] = await Promise.all([
-        supabase.schema('produccion').rpc('fn_cc_piscinas', { p_finca: null }),
-        supabase.schema('produccion').rpc('fn_cc_fca_cerrados', { p_finca: null, p_desde: sumarDias(hoyISO(), -180) }),
+      const db = supabase.schema('produccion')
+      const [a, b, c, pc, par] = await Promise.all([
+        db.rpc('fn_cc_piscinas', { p_finca: null }),
+        db.rpc('fn_cc_fca_cerrados', { p_finca: null, p_desde: sumarDias(hoyISO(), -180) }),
+        db.rpc('fn_cc_plata', { p_finca: null }),
+        db.from('precio_camaron').select('tipo, orden, precio').order('orden'),
+        db.from('parametro').select('clave, valor').in('clave', ['rend_entero', 'rend_cola', 'cv_talla']),
       ])
       if (!vivo) return
       if (a.error) { setError(a.error.message); setPisc([]); return }
       setPisc(a.data || [])
       setCiclos(b.data || [])
+      setPlataRaw(c.data || [])
+      setPrecioOpts(precioOptsDe(pc.data, par.data))
       setHora(new Date())
     })()
     return () => { vivo = false }
@@ -55,6 +64,15 @@ export default function CentroControl({ fincas, onAbrirFinca }) {
     return [...m.values()].map(f => ({ ...f, r: resumenFinca(f.ps) }))
   }, [pisc])
   const fca = useMemo(() => fcaPorFinca(ciclos), [ciclos])
+  // Plata por piscina (biomasa por consumo + precios + ha·día REAL), clave = ciclo_id.
+  const plata = useMemo(() => {
+    const dDe = {}; for (const d of plataRaw) dDe[d.ciclo_id] = d
+    const out = {}, hoy = hoyISO()
+    for (const p of (pisc || [])) { const x = plataPiscina({ p, d: dDe[p.ciclo_id], nombreFinca: p.finca, precioOpts, hoy }); if (x) out[p.ciclo_id] = x }
+    return out
+  }, [pisc, plataRaw, precioOpts])
+  const riesgoDe = ps => ps.reduce((t, p) => t + (plata[p.ciclo_id]?.riesgo || 0), 0)
+  const valorDe = ps => ps.reduce((t, p) => t + (plata[p.ciclo_id]?.ingHoy || 0), 0)
   const frase = useMemo(() => fraseDia(pisc), [pisc])
   const acciones = useMemo(() => bandeja(pisc), [pisc])
 
@@ -67,12 +85,12 @@ export default function CentroControl({ fincas, onAbrirFinca }) {
 
   const pSel = vista.ciclo && (pisc || []).find(p => p.ciclo_id === vista.ciclo)
   if (pSel) return (
-    <div style={marco}><CentroControlPiscina p={pSel} onGrupo={irGrupo} onFinca={() => irFinca(pSel.finca_id)} /></div>
+    <div style={marco}><CentroControlPiscina p={pSel} plata={plata[pSel.ciclo_id]} onGrupo={irGrupo} onFinca={() => irFinca(pSel.finca_id)} /></div>
   )
   const fSel = vista.finca && porFinca.find(f => f.id === vista.finca)
   if (fSel) return (
     <div style={marco}>
-      <CentroControlFinca finca={fSel} fca={fca[fSel.id]} onPiscina={irPiscina} onVolver={irGrupo} onEstimacion={() => onAbrirFinca && onAbrirFinca(fSel.id)} />
+      <CentroControlFinca finca={fSel} fca={fca[fSel.id]} plata={plata} onPiscina={irPiscina} onVolver={irGrupo} onEstimacion={() => onAbrirFinca && onAbrirFinca(fSel.id)} />
     </div>
   )
 
@@ -95,6 +113,7 @@ export default function CentroControl({ fincas, onAbrirFinca }) {
           <b style={{ fontWeight: 500, color: ROJO }}>{frase.atrasadas} {frase.atrasadas === 1 ? 'atrasada' : 'atrasadas'}</b>,{' '}
           {frase.empeorando} {frase.empeorando === 1 ? 'empeorando' : 'empeorando'} y{' '}
           <span style={{ color: GRIS }}>{frase.sinDatos} sin datos confiables</span>.
+          {riesgoDe(pisc) > 0 && <> Si las lentas siguen así, en {DIAS_RIESGO} días se dejan de ganar <b style={{ fontWeight: 500, color: ROJO }}>~{dinero(riesgoDe(pisc))}</b>.</>}
         </p>
         {acciones.length === 0 ? (
           <div style={{ fontSize: '13px', color: GRIS }}>Sin acciones urgentes.</div>
@@ -108,6 +127,8 @@ export default function CentroControl({ fincas, onAbrirFinca }) {
                   <span style={{ fontSize: '13px', color: NAVY, minWidth: 0 }}>
                     <b style={{ fontWeight: 500 }}>{p.finca} · {p.piscina}</b>
                     <span style={{ color: GRIS }}> · {detalleDe(p, a)}</span>
+                    {a === 'cosechar' && plata[p.ciclo_id] && <span style={{ color: VERDE }}> · {frasePlata(plata[p.ciclo_id], dinero)}</span>}
+                    {a === 'revisar' && plata[p.ciclo_id]?.riesgo > 0 && <span style={{ color: ROJO }}> · en riesgo ~{dinero(plata[p.ciclo_id].riesgo)}</span>}
                   </span>
                   <button onClick={() => irPiscina(p)} style={{ background: 'none', border: 'none', fontFamily: 'inherit', fontSize: '12px', color: AZUL, cursor: 'pointer', fontWeight: 500, whiteSpace: 'nowrap' }}>Abrir ›</button>
                 </div>
@@ -126,7 +147,7 @@ export default function CentroControl({ fincas, onAbrirFinca }) {
       <div style={{ ...card, padding: '14px 0 6px' }}>
         <div style={{ padding: '0 18px 8px', fontSize: '12px', fontWeight: 500, color: GRIS, textTransform: 'uppercase', letterSpacing: '.04em' }}>Cómo va cada finca</div>
         <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '720px' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '900px' }}>
             <thead><tr>
               <th style={{ ...th, textAlign: 'left', paddingLeft: '18px' }}>Finca</th>
               <th style={th}>Piscinas</th>
@@ -134,6 +155,8 @@ export default function CentroControl({ fincas, onAbrirFinca }) {
               <th style={th} title="Crecimiento de la última semana ÷ lo esperado a esa talla (mediana de la finca)">Desempeño</th>
               <th style={th} title="Piscinas con peso de los últimos 10 días (sin contar las recién entradas)">Cobertura</th>
               <th style={th} title="FCA real de los ciclos cerrados en los últimos 6 meses (alimento ÷ biomasa producida)">FCA cerrados</th>
+              <th style={th} title="Biomasa de hoy × precio a su talla (lo que valdría cosechar todo hoy)">Valor en agua</th>
+              <th style={th} title={`Lo que se deja de ganar en ${DIAS_RIESGO} días si las piscinas lentas siguen a su ritmo`}>En riesgo {DIAS_RIESGO} d</th>
               <th style={{ ...th, textAlign: 'left' }}>Acción principal</th>
             </tr></thead>
             <tbody>
@@ -150,6 +173,8 @@ export default function CentroControl({ fincas, onAbrirFinca }) {
                       <td style={td}><Pill tono={desTono(f.r.desempMed)}>{pct0(f.r.desempMed)}</Pill></td>
                       <td style={{ ...td, color: f.r.cobertura != null && f.r.cobertura < 0.8 ? AMBAR : NAVY }}>{pct0(f.r.cobertura)}</td>
                       <td style={td}>{fc && fc.fca ? <><Pill tono={fcaTono(fc.fca)}>{num2(fc.fca)}</Pill> <span style={{ color: GRIS, fontSize: '11px' }}>{fc.n} ciclos</span></> : <span style={{ color: '#c9d3dc' }}>—</span>}</td>
+                      <td style={td}>{valorDe(f.ps) > 0 ? dinero(valorDe(f.ps)) : '—'}</td>
+                      <td style={{ ...td, color: riesgoDe(f.ps) > 0 ? ROJO : '#c9d3dc' }}>{riesgoDe(f.ps) > 0 ? dinero(riesgoDe(f.ps)) : '—'}</td>
                       <td style={{ ...td, textAlign: 'left' }}><Pill tono={ap.tipo ? ACCIONES[ap.tipo === 'datos' ? 'datos' : ap.tipo].col : 'verde'}>{ap.txt}</Pill></td>
                     </tr>
                 )
@@ -162,6 +187,7 @@ export default function CentroControl({ fincas, onAbrirFinca }) {
         La curva es el crecimiento real de sus fincas según la talla (la propia de la finca cuando tiene datos suficientes); llega a ~30 g a los 60 días de engorde.
         Semáforo: verde hasta 10% bajo la curva, amarillo 10–20%, rojo más de 20%; gris = faltan datos (no se evalúa).
         FCA solo de ciclos cerrados: el de piscinas en agua se infiere del consumo y no se compara.
+        Plata: biomasa por consumo (la de Estimación, o la validada si es de los últimos 14 días) × precio general a su talla; costo de esperar = ha·día real del Cuadro × ha × días + alimento extra (FCA 1,5).
       </p>
     </div>
   )

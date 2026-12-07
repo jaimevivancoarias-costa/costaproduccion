@@ -3,14 +3,15 @@ import { supabase } from '../lib/supabase'
 import { cortita } from '../lib/fechas'
 import { accionDe, ACCIONES, META_G, ventana, mensajePiscina, ritmoPropio } from '../lib/centroControl'
 import GraficoCrecimiento from '../components/GraficoCrecimiento'
-import { NAVY, AZUL, GRIS, VERDE, ROJO, BORDE, TONO, num1, num0, pct0, signo, flecha, card, titulo, Pill, Kpi, Migas } from '../components/ccUi'
+import { NAVY, AZUL, GRIS, VERDE, ROJO, BORDE, TONO, num1, num2, num0, pct0, signo, flecha, card, titulo, Pill, Kpi, Migas, dinero } from '../components/ccUi'
+import { frasePlata } from '../lib/ccPlata'
 
 const VENTANAS = [{ n: 0, txt: 'Hoy' }, { n: 7, txt: '7 días' }, { n: 14, txt: '14 días' }, { n: 21, txt: '21 días' }]
 
 // Centro de Control · pantalla Piscina.
 // Cuánto va adelantada/atrasada (g y %), cómo crece la última semana, teórico dominical,
 // y a cuánto llega si se espera 7/14/21 días (proyección con la curva desde el último peso).
-export default function CentroControlPiscina({ p, onGrupo, onFinca }) {
+export default function CentroControlPiscina({ p, plata: pl, onGrupo, onFinca }) {
   const [det, setDet] = useState(null)
   const [vent, setVent] = useState(7)
 
@@ -34,6 +35,8 @@ export default function CentroControlPiscina({ p, onGrupo, onFinca }) {
   const lento = p.desemp != null && Number(p.desemp) < 0.9 && p.peso != null
   const vPropio = lento ? ventana(ritmoPropio(proy, p.peso, p.desemp), vent) : null
   const msg = det ? mensajePiscina(p, proy) : ''
+  const msgPlata = pl ? frasePlata(pl, dinero) : null
+  const vPlata = pl && vent > 0 ? (pl.propio || pl.ventanas)[vent] : null
 
   // Crecimiento semanal entre muestreos consecutivos.
   const tabla = muestreos.map((m, i) => {
@@ -58,7 +61,20 @@ export default function CentroControlPiscina({ p, onGrupo, onFinca }) {
       </p>
 
       {/* Mensaje simple */}
-      {msg && <div style={{ ...card, borderLeft: `3px solid ${t.punto}`, fontSize: '15px', color: NAVY, marginBottom: '12px', lineHeight: 1.5 }}>{msg}</div>}
+      {msg && <div style={{ ...card, borderLeft: `3px solid ${t.punto}`, fontSize: '15px', color: NAVY, marginBottom: '12px', lineHeight: 1.5 }}>
+        {msg}{msgPlata && <div style={{ fontSize: '14px', marginTop: '4px', color: VERDE }}>{msgPlata}</div>}
+      </div>}
+
+      {/* Plata de hoy */}
+      {pl && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '10px', marginBottom: '14px' }}>
+          <Kpi label="Biomasa hoy" valor={`${num0(pl.bio)} lb`} sub={pl.fuente === 'validada' ? 'validada en Estimación' : `por consumo · a ${num1(pl.gHoy)} g estimado hoy`} />
+          <Kpi label="Precio a su talla" valor={`$${num2(pl.precio.mejor)}/lb`} sub={`conviene ${pl.precio.conviene} · entero $${num2(pl.precio.entero)} · cola $${num2(pl.precio.cola)}`} />
+          <Kpi label="Valor si cosecha hoy" valor={dinero(pl.ingHoy)} />
+          <Kpi label="Costo hasta hoy" valor={dinero(pl.costo)} sub={`larva + alimento + ha·día $${num2(pl.haDia)}${pl.haDiaMes ? ` (Cuadro ${pl.haDiaMes})` : ' (respaldo)'}`} />
+          <Kpi label="Utilidad si cosecha hoy" valor={dinero(pl.utilidadHoy)} color={pl.utilidadHoy >= 0 ? VERDE : ROJO} />
+        </div>
+      )}
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '10px', marginBottom: '14px' }}>
         <Kpi label="Peso actual" valor={p.peso != null ? `${num1(p.peso)} g` : '—'} sub={p.fecha_peso ? `muestreo ${cortita(p.fecha_peso)}` : 'sin muestreo'} />
@@ -88,10 +104,16 @@ export default function CentroControlPiscina({ p, onGrupo, onFinca }) {
               {vent > 0 && p.peso != null && <span style={{ fontSize: '13px', color: VERDE }}>+{num1(v.med - Number(p.peso))} g desde el último peso</span>}
             </div>
           )}
+          {vPlata && (
+            <div style={{ fontSize: '13px', color: NAVY, marginTop: '8px', padding: '8px 10px', background: '#f6f9fc', borderRadius: '8px' }}>
+              Esperar {vent} días{pl.propio ? ' (a su ritmo)' : ''}: <b style={{ fontWeight: 500, color: vPlata.neto >= 0 ? VERDE : ROJO }}>{vPlata.neto >= 0 ? 'suma' : 'cuesta'} {dinero(Math.abs(vPlata.neto))}</b>
+              <span style={{ color: GRIS }}> · vende {dinero(vPlata.ingN)} ({num0(vPlata.bioN)} lb a {num1(vPlata.gN)} g) vs {dinero(vPlata.ingHoy)} hoy · alimento {dinero(vPlata.alimento)} · operativo {dinero(vPlata.operativo)}</span>
+            </div>
+          )}
           {v && vPropio && vent > 0 && (
             <div style={{ fontSize: '13px', color: ROJO, marginTop: '4px' }}>A su ritmo actual ({pct0(p.desemp)} de lo normal): {num1(vPropio.med)} g</div>
           )}
-          <p style={{ fontSize: '11px', color: GRIS, margin: '6px 0 0' }}>Número grande: ritmo normal de la curva desde el último peso; el rango va de lento a rápido. La plata (cuánto cuesta esperar) viene en la siguiente parte.</p>
+          <p style={{ fontSize: '11px', color: GRIS, margin: '6px 0 0' }}>Número grande: ritmo normal de la curva desde el último peso; el rango va de lento a rápido.</p>
         </div>
       )}
 
