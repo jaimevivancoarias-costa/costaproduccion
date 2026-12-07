@@ -1204,11 +1204,12 @@ export default function Estimacion({ finca, esJefe, nombre }) {
         </div>}
 
         {/* KPIs */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px,1fr))', gap: '11px', marginBottom: '14px' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '11px', marginBottom: '14px' }}>
           <Kpi k="Gramaje hoy" v={num1(fila.gramaje)} u="g" />
           <Kpi k="Días de cultivo" v={String(fila.dias)} />
           <Kpi k="Días restantes" v={ccEval && ccDias == null && ccProy.length ? '70+' : num1(diasRest)} color={AZUL} nota={ccEval && ccDias == null && ccProy.length ? `no llega a ${num1(meta)} g en 10 semanas` : `llegaría en el día ${num1(diaLlega)}`} />
           <Kpi k="Biomasa seleccionada" v={miles(biomasaSel)} u="lb" nota={notaBio} notaColor={valdOk ? (difGrande ? AMBAR : AZUL) : (confianza === 'alta' ? VERDE : AMBAR)} />
+          <KpiBalanceado fila={fila} hasta={hasta} />
         </div>
 
         {/* Pestañas: no se quita nada, solo se ordena */}
@@ -1961,10 +1962,34 @@ function Titulo({ children, sinMargen }) {
 }
 function Kpi({ k, v, u, color, nota, notaColor }) {
   return (
-    <div style={{ background: 'white', border: '0.5px solid ' + BORDE, borderRadius: '10px', padding: '13px 15px' }}>
+    <div style={{ flex: '1 1 115px', background: 'white', border: '0.5px solid ' + BORDE, borderRadius: '10px', padding: '13px 15px' }}>
       <div style={{ fontSize: '11.5px', color: GRIS }}>{k}</div>
       <div style={{ fontSize: '22px', fontWeight: 500, color: color || NAVY }}>{v}{u && <span style={{ fontSize: '12px', color: GRIS }}> {u}</span>}</div>
       {nota && <div style={{ fontSize: '10px', color: notaColor || '#9fb0bf' }}>{nota}</div>}
+    </div>
+  )
+}
+// Balanceado de la piscina en una sola tarjeta. La semana son los últimos 7 días
+// hasta la fecha de corte; si hoy todavía no se registra, termina ayer para no
+// contar un día vacío.
+function KpiBalanceado({ fila, hasta }) {
+  const sinHoy = hasta === hoyISO() && !fila.alsRaw.some(r => r.fecha === hasta)
+  const fin = sinHoy ? sumarDias(hasta, -1) : hasta
+  const semana = ventanaFlat(fila.alsRaw, fin)[7].sum
+  const haDia = fila.area > 0 ? semana / fila.area / 7 : null
+  return (
+    <div style={{ flex: '2.4 1 300px', background: 'white', border: '0.5px solid ' + BORDE, borderRadius: '10px', padding: '13px 15px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
+        {[['Bal. acumulado', miles(fila.consumoAcum) || '0', 'lb'],
+          ['Consumo semanal', miles(semana) || '0', 'lb'],
+          ['Lb/ha/día', haDia == null ? '—' : num1(haDia), '']].map(([k, v, u]) => (
+          <div key={k}>
+            <div style={{ fontSize: '11.5px', color: GRIS }}>{k}</div>
+            <div style={{ fontSize: '22px', fontWeight: 500, color: NAVY }}>{v}{u && <span style={{ fontSize: '12px', color: GRIS }}> {u}</span>}</div>
+          </div>
+        ))}
+      </div>
+      <div style={{ fontSize: '10px', color: '#9fb0bf' }}>semana: {cortita(sumarDias(fin, -6))} – {cortita(fin)}</div>
     </div>
   )
 }
