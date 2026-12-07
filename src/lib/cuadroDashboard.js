@@ -87,20 +87,3 @@ export function resumirPeriodo(datos, fincaIds, meses) {
   })
   return { porFinca, grupos, sub }
 }
-
-// Un subgrupo en un mes, sumando varias fincas, en la base elegida:
-// 'total' ($) · 'hectarea' ($ ÷ ha) · 'hadia' ($ ÷ ha ÷ días).
-export function valorSubgrupo(datos, fincaIds, mes, grupo, sub, base) {
-  let monto = 0, divisor = 0, hay = false
-  fincaIds.forEach(id => {
-    const nodo = datos.porFinca[id]?.[mes]
-    if (!nodo) return
-    const d = base === 'hectarea' ? nodo.ha : base === 'hadia' ? nodo.div : 1
-    if (!d) return
-    hay = true
-    monto += nodo.sub?.[grupo]?.[sub] || 0
-    divisor += d
-  })
-  if (!hay) return null
-  return base === 'total' ? monto : monto / divisor
-}
