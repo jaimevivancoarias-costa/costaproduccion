@@ -105,3 +105,58 @@ export function fcaPorFinca(ciclos) {
   for (const [k, a] of Object.entries(acc)) r[k] = { fca: a.prod > 0 ? a.alim / a.prod : null, n: a.n }
   return r
 }
+
+// ── Pantalla Finca ────────────────────────────────────────────────────────────
+
+// Columnas por días de engorde.
+export const COLUMNAS_DIAS = ['0–30 días', '31–45 días', '46–60 días', 'Más de 60']
+export const columnaDias = d => d == null ? null : d <= 30 ? 0 : d <= 45 ? 1 : d <= 60 ? 2 : 3
+
+// Densidad inicial muy distinta a la mediana de la finca (±30%): no comparar a ciegas.
+// Devuelve { [ciclo_id]: ratio } solo para las que se salen.
+export function alertasDensidad(piscinas, tolerancia = 0.3) {
+  const ps = piscinas || []
+  const med = mediana(ps.map(p => Number(p.densidad_ini)).filter(x => x > 0))
+  const r = {}
+  if (!med) return r
+  for (const p of ps) {
+    const d = Number(p.densidad_ini)
+    if (d > 0 && Math.abs(d / med - 1) > tolerancia) r[p.ciclo_id] = d / med
+  }
+  return r
+}
+
+// Peso de entrada típico de la finca para dibujar la banda (solo entradas creíbles).
+export function pesoEntradaTipico(piscinas) {
+  const v = (piscinas || []).filter(p => !p.ancla_muestreo && Number(p.peso_entrada) > 0 && Number(p.peso_entrada) < 15).map(p => Number(p.peso_entrada))
+  return mediana(v) ?? 1.5
+}
+
+// ── Pantalla Piscina ─────────────────────────────────────────────────────────
+
+// proy: filas diarias desde hoy (índice 0 = hoy) con lo/med/hi.
+export const ventana = (proy, n) => (proy || [])[n] || null
+
+// Días desde hoy hasta la meta: med = ritmo normal, rapido = p75, lento = p25.
+export function diasAMeta(proy, meta = META_G) {
+  const primero = k => { const i = (proy || []).findIndex(r => Number(r[k]) >= meta); return i < 0 ? null : i }
+  return { med: primero('med'), rapido: primero('hi'), lento: primero('lo') }
+}
+
+// Mensaje simple para el jefe: qué hacer con esta piscina.
+export function mensajePiscina(p, proy) {
+  if (!p) return ''
+  if (p.estado === 'gris') {
+    const m = String(p.motivo || '')
+    if (m.startsWith('Recién entró')) return 'Recién entró: todavía no se evalúa.'
+    if (m.startsWith('Sin peso') || m === 'Sin muestreo') return `${m}: hay que muestrear para saber cómo va.`
+    return `${m}: revisar los datos antes de decidir.`
+  }
+  const peso = Number(p.peso)
+  if (peso >= META_G - CERCA_META_G) return `Está en ${fmt1(peso)} g: lista para cosechar entre hoy y 7 días.`
+  const d = diasAMeta(proy)
+  if (d.med == null) return `A ritmo normal no llega a ${META_G} g en las próximas 5 semanas.`
+  const rango = d.rapido != null && d.lento != null && d.rapido !== d.lento ? ` (entre ${d.rapido} y ${d.lento})` : ''
+  return `A ritmo normal llega a ${META_G} g en ~${d.med} días${rango}.`
+}
+const fmt1 = n => Number(n).toLocaleString('es-EC', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
