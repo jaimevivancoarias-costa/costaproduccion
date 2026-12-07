@@ -62,7 +62,7 @@ export default function TablaPiscinas({ filas, conFinca = false, onEstimacion, o
             return (
               <Fragment key={p.ciclo_id}>
                 <tr onClick={() => setAbierta(on ? null : p.ciclo_id)} onDoubleClick={() => onEstimacion && onEstimacion(p)}
-                  title="Clic: detalle · Doble clic: Estimación completa" style={{ cursor: 'pointer', background: on ? '#f6f9fc' : 'white' }}>
+                  title="Clic: detalle · Doble clic: Estimación completa" style={{ cursor: 'pointer', background: on ? '#f6f9fc' : 'white', fontWeight: on ? 500 : 400 }}>
                   {conFinca && <td style={{ ...td, textAlign: 'left', paddingLeft: '12px', color: GRIS }}>{p.finca}</td>}
                   <td style={{ ...td, textAlign: 'left', paddingLeft: conFinca ? '8px' : '12px', fontWeight: 500, color: NAVY }}>
                     <span style={{ display: 'inline-block', width: '7px', height: '7px', borderRadius: '50%', marginRight: '7px', background: ({ verde: '#1D9E75', amarillo: '#D99A2B', rojo: '#C94A48' })[p.estado] || '#a9b6c2' }} />
@@ -71,11 +71,13 @@ export default function TablaPiscinas({ filas, conFinca = false, onEstimacion, o
                   {COLS.map(c => <td key={c.id} style={{ ...td, ...(primeraDe(c) ? sep : {}), textAlign: c.izq ? 'left' : 'center' }}>{c.v(f)}</td>)}
                 </tr>
                 {on && (
-                  <tr><td colSpan={nCols} style={{ padding: '10px 14px 14px', background: '#f6f9fc', borderTop: '0.5px solid #eef3f7' }}>
-                    <Detalle p={p} f={f} />
-                    <div style={{ display: 'flex', gap: '16px', marginTop: '10px' }}>
-                      <button onClick={() => onPiscina && onPiscina(p)} style={enlace}>Ver crecimiento y plata ›</button>
-                      <button onClick={() => onEstimacion && onEstimacion(p)} style={enlace}>Abrir Estimación completa ›</button>
+                  <tr><td colSpan={nCols} style={{ padding: '0 10px 10px', background: '#f6f9fc' }}>
+                    <div style={{ background: 'white', border: '0.5px solid #c9d6e2', borderRadius: '8px', padding: '12px 14px' }}>
+                      <Detalle p={p} f={f} />
+                      <div style={{ display: 'flex', gap: '16px', marginTop: '10px' }}>
+                        <button onClick={() => onPiscina && onPiscina(p)} style={enlace}>Ver crecimiento y plata ›</button>
+                        <button onClick={() => onEstimacion && onEstimacion(p)} style={enlace}>Abrir Estimación completa ›</button>
+                      </div>
                     </div>
                   </td></tr>
                 )}
