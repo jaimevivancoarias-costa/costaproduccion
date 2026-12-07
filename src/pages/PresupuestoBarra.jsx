@@ -102,7 +102,7 @@ export default function PresupuestoBarra({ finca, esJefe, onIr, onIrDiesel }) {
   const insumos = monto === null ? (
     <span style={{ fontSize: '12px', color: GRIS }}>
       Sin presupuesto de insumos para {MESES[mes - 1].toLowerCase()}.
-      {esJefe && <button onClick={onIr} style={enlace}>Fijarlo</button>}
+      {esJefe && onIr && <button onClick={onIr} style={enlace}>Fijarlo</button>}
     </span>
   ) : (() => {
     const pct = Math.min(100, Math.round(gasto / monto * 100))
