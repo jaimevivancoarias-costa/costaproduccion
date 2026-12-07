@@ -1392,12 +1392,7 @@ export default function Estimacion({ finca, esJefe, nombre }) {
               {!bloqueado && est && <span style={{ fontSize: '11.5px', fontWeight: 500, color: estadoPlan.color, background: estadoPlan.color + '18', padding: '3px 10px', borderRadius: '20px' }}>{estadoPlan.k === 'aplicable' ? '✓' : estadoPlan.k === 'simulacion' ? '◐' : '⚠'} Plan: {cap(estadoPlan.k === 'simulacion' ? 'simulación' : estadoPlan.k)}</span>}
             </div>
           </div>
-          {bloqueado ? (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '11px', background: '#f6f9fb', borderRadius: '9px', padding: '13px 15px', marginBottom: '13px' }}>
-              <span style={{ fontSize: '18px' }}>🔒</span>
-              <div style={{ fontSize: '12.5px', color: GRIS }}>Valida la biomasa arriba para desbloquear el plan. La matriz de abajo es solo <b>simulación</b> hasta validar.</div>
-            </div>
-          ) : estadoPlan.k !== 'aplicable' ? (
+          {bloqueado ? null : estadoPlan.k !== 'aplicable' ? (
             <div style={{ background: estadoPlan.color + '14', border: '0.5px solid ' + estadoPlan.color + '44', borderRadius: '9px', padding: '10px 13px', marginBottom: '12px', fontSize: '12px', color: estadoPlan.color, lineHeight: 1.5 }}>
               <b>{estadoPlan.txt}.</b> {estadoPlan.detalle}{estadoPlan.k === 'simulacion' ? ' — los sacos son referenciales.' : ''}
             </div>
