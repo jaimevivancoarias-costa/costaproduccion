@@ -52,6 +52,14 @@ export default function CentroControl({ onAbrirFinca }) {
   const [abiertas, setAbiertas] = useState({})        // fincas desplegadas
   // Navegación interna: resumen → finca → piscina (se conserva al cambiar de pestaña).
   const [vista, setVista] = useState({ finca: null, ciclo: null })
+  // Recarga sin pantalla de carga cuando otra sección guarda algo que se ve aquí
+  // (tolvas, meta, precios en Estimación): la pestaña queda abierta y si no, mostraba datos viejos.
+  const [recarga, setRecarga] = useState(0)
+  useEffect(() => {
+    const fn = () => setRecarga(n => n + 1)
+    window.addEventListener('produccion-datos-cambiaron', fn)
+    return () => window.removeEventListener('produccion-datos-cambiaron', fn)
+  }, [])
 
   useEffect(() => {
     let vivo = true
@@ -80,7 +88,7 @@ export default function CentroControl({ onAbrirFinca }) {
       setHora(new Date())
     })()
     return () => { vivo = false }
-  }, [])
+  }, [recarga])
 
   const dDe = useMemo(() => { const m = {}; for (const d of plataRaw) m[d.ciclo_id] = d; return m }, [plataRaw])
   const xDe = useMemo(() => { const m = {}; for (const x of extraRaw) m[x.ciclo_id] = x; return m }, [extraRaw])
