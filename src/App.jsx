@@ -43,16 +43,16 @@ const GRUPOS = [
   ] },
   { titulo: 'Planeación', items: [
     { id: 'presupuesto', nombre: 'Presupuesto',   icono: 'moneda' },
-    { id: 'cuadro',     nombre: 'Cuadro presupuestal', icono: 'moneda', soloJefe: true, esCuadro: true },
+    { id: 'cuadro',     nombre: 'Cuadro presupuestal', icono: 'moneda', soloJefe: true, reservado: true },
     { id: 'catalogo',   nombre: 'Catálogo',       icono: 'etiqueta', soloJefe: true },
     { id: 'estimacion', nombre: 'Estimación',     icono: 'diana', soloJefe: true },
   ] },
   { titulo: 'Análisis', items: [
     { id: 'control',    nombre: 'Resumen de producción', icono: 'pulso', soloJefe: true },
-    { id: 'dashboard',  nombre: 'Dashboard presupuestal', icono: 'dona', soloJefe: true, esCuadro: true },
+    { id: 'dashboard',  nombre: 'Dashboard presupuestal', icono: 'dona', soloJefe: true, reservado: true },
     { id: 'resumen',    nombre: 'Resumen',        icono: 'grid', soloJefe: true },
-    { id: 'reportes',   nombre: 'Reportes',       icono: 'barras', soloJefe: true },
-    { id: 'costos',     nombre: 'Costos',         icono: 'moneda', soloJefe: true },
+    { id: 'reportes',   nombre: 'Reportes',       icono: 'barras', soloJefe: true, reservado: true },
+    { id: 'costos',     nombre: 'Costos',         icono: 'moneda', soloJefe: true, reservado: true },
     // El historial es la bitacora de cambios: herramienta de supervision.
     { id: 'historial',  nombre: 'Historial',      icono: 'reloj', soloJefe: true },
   ] },
@@ -182,7 +182,7 @@ export default function App() {
   useEffect(() => { lsSet('pptoTab', pptoTab) }, [pptoTab])
 
   const permiteMod = m => m && (!m.soloJefe || esJefe) && (!m.soloJefeGlobal || esJefeGlobal)
-    && !(m.esCuadro && sinCuadro)
+    && !(m.reservado && sinCuadro)
 
   // Si la página recordada es solo para jefe y el usuario no lo es, se
   // vuelve al Registro diario. Se espera a que el usuario termine de cargar:
@@ -383,7 +383,7 @@ export default function App() {
           key={finca.id}
           finca={finca}
           esJefe={esJefe}
-          onIr={esJefe ? () => { setVerInsumos(true); irModulo('reportes') } : undefined}
+          onIr={esJefe && !sinCuadro ? () => { setVerInsumos(true); irModulo('reportes') } : undefined}
           onIrDiesel={() => { setPptoTab('diesel'); irModulo('presupuesto') }}
         />
       )}
@@ -475,7 +475,7 @@ export default function App() {
                 <PresupuestoDiesel key={finca.id} finca={finca} fincas={fincas} esJefe={esJefe} puedeEditar={esJefeGlobal} />
               ) : (
                 <Presupuesto key={finca.id} finca={finca} fincas={fincas} esJefe={esJefe} puedeEditar={esJefeGlobal}
-                  onIrReporte={id => {
+                  onIrReporte={sinCuadro ? undefined : id => {
                     setFincaId(id); setVerInsumos(true); irModulo('reportes')
                     const f = fincas.find(x => x.id === id); if (f && f.zona) setZona(f.zona)
                   }} />
