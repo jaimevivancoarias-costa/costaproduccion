@@ -298,7 +298,7 @@ export default function Estimacion({ finca, esJefe, nombre }) {
     if (metaGuardada.current == null || Number(meta) === metaGuardada.current || !(Number(meta) > 0 && Number(meta) < 100)) return
     const t = setTimeout(() => {
       supabase.schema('produccion').from('meta_finca').upsert({ finca_id: finca.id, meta_g: Number(meta), actualizado_en: new Date().toISOString() })
-        .then(({ error }) => { if (!error) metaGuardada.current = Number(meta) })
+        .then(({ error }) => { if (!error) { metaGuardada.current = Number(meta); window.dispatchEvent(new CustomEvent('produccion-datos-cambiaron')) } })
     }, 900)
     return () => clearTimeout(t)
   }, [meta, finca.id])
@@ -679,6 +679,7 @@ export default function Estimacion({ finca, esJefe, nombre }) {
     setCiclos(cs => cs.map(c => c.piscinaId === fila.piscinaId ? { ...c, tolvas: guardadas } : c))
     setEditTolvas(false)
     setAviso({ tipo: 'ok', texto: `Tolvas guardadas: ${guardadas}. Ya salen en el Resumen de producción.` })
+    window.dispatchEvent(new CustomEvent('produccion-datos-cambiaron'))   // el Resumen (pestaña abierta) se recarga solo
   }
   // Aplica la celda activa vía la función aplicar_escenario (una sola transacción:
   // valida rol+finca+motivo, marca el activo como reemplazado e inserta el nuevo).
@@ -795,6 +796,7 @@ export default function Estimacion({ finca, esJefe, nombre }) {
     }
     setPrecioOpts({ enteroLista: t.enteroLista.map(Number), colaLista: t.colaLista.map(Number), rendEntero: Number(t.rendEntero), rendCola: Number(t.rendCola), cv: Number(t.cv) })
     setAviso({ tipo: 'ok', texto: 'Precios de venta actualizados. El cambio quedó en el historial.' })
+    window.dispatchEvent(new CustomEvent('produccion-datos-cambiaron'))
     return true
   }
   // Curva real: estado, días a la meta (a su ritmo si crece lento) y curva esperada.
