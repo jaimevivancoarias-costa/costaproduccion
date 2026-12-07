@@ -165,14 +165,14 @@ export default function CentroControl({ onAbrirFinca }) {
       <Filtros f={f} setF={setF} opciones={opciones} nombres={nombres} visibles={visibles.length} total={pisc.length} />
 
       {/* Alertas: 4 tarjetas; la elegida muestra sus piscinas */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '10px', marginBottom: alerta ? '0' : '16px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '10px', marginBottom: '16px' }}>
         {ALERTAS.map(a => {
           const n = grupos[a.id].length, on = alerta === a.id
           const sub = a.id === 'atrasadas' ? (riesgo > 0 ? `~${dinero(riesgo)} en riesgo ${DIAS_RIESGO} días` : 'ninguna en riesgo') : SUB[a.id]
           return (
             <button key={a.id} onClick={() => setAlerta(on ? null : a.id)} style={{
-              textAlign: 'left', fontFamily: 'inherit', cursor: 'pointer', background: a.bg, borderRadius: on ? '12px 12px 0 0' : '12px',
-              border: `0.5px solid ${on ? a.col : a.borde}`, borderBottom: on ? `2px solid ${a.col}` : `0.5px solid ${a.borde}`, padding: '12px 14px',
+              textAlign: 'left', fontFamily: 'inherit', cursor: 'pointer', background: a.bg, borderRadius: '12px',
+              border: on ? `2px solid ${a.col}` : `0.5px solid ${a.borde}`, padding: on ? '11px 13px' : '12px 14px',
             }}>
               <div style={{ fontSize: '12.5px', color: a.col, fontWeight: 500 }}>{a.txt}</div>
               <div style={{ fontSize: '26px', fontWeight: 500, color: n ? (a.id === 'atrasadas' ? ROJO : NAVY) : '#b5c2ce', lineHeight: 1.25 }}>{n}</div>
@@ -182,7 +182,8 @@ export default function CentroControl({ onAbrirFinca }) {
         })}
       </div>
       {alerta && (
-        <div style={{ ...card, borderTopLeftRadius: 0, borderTopRightRadius: 0, padding: '6px 16px 8px', marginBottom: '16px' }}>
+        <div style={{ ...card, padding: '10px 16px 8px', marginBottom: '20px' }}>
+          <div style={{ fontSize: '12px', fontWeight: 500, color: GRIS, textTransform: 'uppercase', letterSpacing: '.04em', paddingBottom: '4px' }}>{ALERTAS.find(a => a.id === alerta)?.txt} · {listaAlerta.length} {listaAlerta.length === 1 ? 'piscina' : 'piscinas'}</div>
           {listaAlerta.length === 0 && <div style={{ fontSize: '13px', color: GRIS, padding: '8px 0' }}>Ninguna piscina.</div>}
           {listaAlerta.map(p => {
             const pl = plata[p.ciclo_id]
@@ -224,8 +225,8 @@ export default function CentroControl({ onAbrirFinca }) {
                   const on = !!abiertas[x.id]
                   return (
                     <Fragment key={x.id}>
-                      <tr onClick={() => setAbiertas(s => ({ ...s, [x.id]: !on }))} style={{ cursor: 'pointer', background: on ? '#f6f9fc' : 'white' }}>
-                        <td style={{ ...td, textAlign: 'left', paddingLeft: '18px', fontWeight: 500, color: NAVY }}>
+                      <tr onClick={() => setAbiertas(s => ({ ...s, [x.id]: !on }))} style={{ cursor: 'pointer', background: on ? '#e3eef8' : 'white' }}>
+                        <td style={{ ...td, textAlign: 'left', paddingLeft: '18px', fontWeight: 500, color: on ? AZUL : NAVY }}>
                           <span style={{ display: 'inline-block', width: '14px', color: GRIS, fontSize: '10px' }}>{on ? '▾' : '▸'}</span>{x.nombre}
                         </td>
                         <td style={td}>{x.r.total}</td>
@@ -236,9 +237,15 @@ export default function CentroControl({ onAbrirFinca }) {
                         <td style={{ ...td, textAlign: 'left' }}><Pill tono={ap.tipo ? ACCIONES[ap.tipo].col : 'verde'}>{ap.txt}</Pill></td>
                       </tr>
                       {on && (
-                        <tr><td colSpan={7} style={{ padding: '4px 14px 14px', background: '#f6f9fc' }}>
+                        <tr><td colSpan={7} style={{ padding: '12px 14px 16px', background: '#f1f4f7', borderBottom: '1.5px solid ' + AZUL }}>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', marginBottom: '8px' }}>
+                            <span style={{ fontSize: '12px', color: GRIS }}>Piscinas de {x.nombre}</span>
+                            <span style={{ display: 'flex', gap: '16px' }}>
+                              <button onClick={() => irFinca(x.id)} style={enlace}>Gráfico y columnas por días ›</button>
+                              <button onClick={() => setAbiertas(s => ({ ...s, [x.id]: false }))} style={{ ...enlace, color: GRIS }}>× Cerrar</button>
+                            </span>
+                          </div>
                           <TablaPiscinas filas={filasDe(x.ps)} onEstimacion={irEstimacion} onPiscina={irPiscina} />
-                          <button onClick={() => irFinca(x.id)} style={{ ...enlace, marginTop: '8px' }}>Ver {x.nombre}: gráfico y columnas por días ›</button>
                         </td></tr>
                       )}
                     </Fragment>
