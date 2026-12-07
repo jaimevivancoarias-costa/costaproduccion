@@ -44,7 +44,6 @@ const inp = { padding: '7px 11px', fontSize: '13px', fontFamily: 'inherit', bord
 const btnAzul = { padding: '8px 15px', fontSize: '12.5px', fontFamily: 'inherit', fontWeight: 500, border: 'none', borderRadius: '8px', background: AZUL, color: 'white', cursor: 'pointer' }
 
 export default function CuadroPresupuestal({ finca, fincas, esJefe }) {
-  const [vista, setVista] = useState('finca')   // 'finca' | 'dashboard'
   const hoy = new Date()
   const [anio, setAnio] = useState(hoy.getFullYear())
   const [mes, setMes] = useState(hoy.getMonth() + 1)
@@ -365,8 +364,6 @@ export default function CuadroPresupuestal({ finca, fincas, esJefe }) {
     setAnio(y); setMes(m)
   }
 
-  if (vista === 'dashboard') return <Dashboard fincas={fincas || []} esJefe={esJefe} setVista={setVista} />
-
   return (
     <div style={{ fontFamily: 'Inter, system-ui, sans-serif', color: NAVY, padding: '1.4rem', background: '#eef2f6', minHeight: '100%' }}>
       <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', marginBottom: '14px' }}>
@@ -385,12 +382,6 @@ export default function CuadroPresupuestal({ finca, fincas, esJefe }) {
               </span>
             )}
           </span>
-          {esJefe && (fincas || []).length > 1 && (
-            <span style={{ display: 'inline-flex', border: '0.5px solid ' + BORDE, borderRadius: '9px', overflow: 'hidden', fontSize: '12.5px' }}>
-              <button onClick={() => setVista('finca')} style={{ padding: '7px 13px', border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontWeight: 500, background: AZUL, color: 'white' }}>Por finca</button>
-              <button onClick={() => setVista('dashboard')} style={{ padding: '7px 13px', border: 'none', cursor: 'pointer', fontFamily: 'inherit', background: 'white', color: GRIS }}>Dashboard</button>
-            </span>
-          )}
           <span style={{ display: 'inline-flex', border: '0.5px solid ' + BORDE, borderRadius: '9px', overflow: 'hidden', fontSize: '12.5px' }}>
             {[['mes', 'Mes'], ['comparar', 'Comparar']].map(([k, l]) => (
               <button key={k} onClick={() => setModo(k)} style={{ padding: '7px 13px', border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontWeight: modo === k ? 500 : 400, background: modo === k ? AZUL : 'white', color: modo === k ? 'white' : GRIS }}>{l}</button>
@@ -846,7 +837,7 @@ const grpInfo = k => GRP.find(g => g[0] === k) || [k, k, '#9fb0bf']
 const ZONA_LBL = { jambeli: 'Jambelí', 'jambelí': 'Jambelí', puna: 'Puná', 'puná': 'Puná' }
 const zlabel = z => ZONA_LBL[String(z || '').toLowerCase()] || (z ? z.charAt(0).toUpperCase() + z.slice(1) : z)
 
-function Dashboard({ fincas, esJefe, setVista }) {
+export function DashboardPresupuestal({ fincas }) {
   const activas = useMemo(() => (fincas || []).filter(f => String(f.nombre).toUpperCase() !== 'PRUEBA'), [fincas])
   const zonas = useMemo(() => [...new Set(activas.map(f => f.zona).filter(Boolean))], [activas])
   const [zona, setZona] = useState('')
@@ -935,13 +926,9 @@ function Dashboard({ fincas, esJefe, setVista }) {
     <div style={{ fontFamily: 'Inter, system-ui, sans-serif', color: NAVY, padding: '1.4rem', background: '#eef2f6', minHeight: '100%' }}>
       <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', marginBottom: '12px' }}>
         <div>
-          <h1 style={{ fontSize: '21px', fontWeight: 500, margin: '0 0 2px' }}>Cuadro presupuestal · Dashboard</h1>
+          <h1 style={{ fontSize: '21px', fontWeight: 500, margin: '0 0 2px' }}>Dashboard presupuestal</h1>
           <div style={{ fontSize: '12.5px', color: GRIS }}>{conDato.length} de {idsSel.length} fincas con datos{periodoLbl ? ` · ${periodoLbl}` : ''}</div>
         </div>
-        <span style={{ display: 'inline-flex', border: '0.5px solid ' + BORDE, borderRadius: '9px', overflow: 'hidden', fontSize: '12.5px' }}>
-          <button onClick={() => setVista('finca')} style={{ padding: '7px 13px', border: 'none', cursor: 'pointer', fontFamily: 'inherit', background: 'white', color: GRIS }}>Por finca</button>
-          <button onClick={() => setVista('dashboard')} style={{ padding: '7px 13px', border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontWeight: 500, background: AZUL, color: 'white' }}>Dashboard</button>
-        </span>
       </div>
 
       <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '14px', fontSize: '12.5px' }}>
