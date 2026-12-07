@@ -20,7 +20,8 @@ const COLS = [
   { id: 'lbHa', txt: 'lb/ha', grupo: 'Biomasa', v: f => lb(f.lbHa) },
   { id: 'lbHaRaleo', txt: 'con raleo', grupo: 'Biomasa', title: 'lb/ha sumando lo que ya salió en raleos', v: f => lb(f.lbHaRaleo) },
   { id: 'bio', txt: '100 · 90 · 80%', grupo: 'Biomasa', title: 'Biomasa por consumo al 100%, 90% y 80%', v: f => f.bio ? `${k(f.bio)} · ${k(f.bio90)} · ${k(f.bio80)}` : vacio },
-  { id: 'fca', txt: 'FCA', grupo: 'FCA', title: 'Alimento acumulado ÷ (biomasa + raleos)', v: f => f.fca ? num2(f.fca) : vacio },
+  { id: 'cam', txt: 'cam/m² 100 · 90 · 80%', grupo: 'Biomasa', title: 'Camarones vivos por m² (biomasa ÷ peso de hoy) al 100%, 90% y 80%', v: f => f.cam ? `${num1(f.cam)} · ${num1(f.cam90)} · ${num1(f.cam80)}` : vacio },
+  { id: 'fca', txt: '100 · 90 · 80%', grupo: 'FCA', title: 'Alimento acumulado ÷ (biomasa al 100/90/80% + raleos)', v: f => f.fca ? `${num2(f.fca)} · ${num2(f.fca90)} · ${num2(f.fca80)}` : vacio },
 ]
 const GRUPOS = ['Crecimiento', 'Alimento', 'Biomasa', 'FCA']
 
@@ -39,7 +40,7 @@ export default function TablaPiscinas({ filas, conFinca = false, onEstimacion, o
 
   return (
     <div style={{ overflowX: 'auto', background: 'white', borderRadius: '10px', border: '0.5px solid ' + BORDE }}>
-      <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: conFinca ? '1080px' : '980px' }}>
+      <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: conFinca ? '1260px' : '1160px' }}>
         <thead>
           <tr>
             <th colSpan={conFinca ? 2 : 1} />
