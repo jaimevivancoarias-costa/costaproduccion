@@ -36,15 +36,15 @@ export default function TablaPiscinas({ filas, conFinca = false, onEstimacion, o
   const porCol = id => setOrden(o => ({ col: id, asc: o.col === id ? !o.asc : true }))
   const flechaOrden = id => orden.col === id ? (orden.asc ? ' ↑' : ' ↓') : ''
 
-  const th = { padding: '6px 8px', fontWeight: 500, fontSize: '11px', color: GRIS, textAlign: 'center', whiteSpace: 'nowrap', cursor: 'pointer', userSelect: 'none' }
-  const td = { padding: '8px', fontSize: '12.5px', textAlign: 'center', borderTop: '0.5px solid #eef3f7', whiteSpace: 'nowrap' }
+  const th = { padding: '6px 5px', fontWeight: 500, fontSize: '11px', color: GRIS, textAlign: 'center', whiteSpace: 'nowrap', cursor: 'pointer', userSelect: 'none' }
+  const td = { padding: '8px 5px', fontSize: '12.5px', textAlign: 'center', borderTop: '0.5px solid #eef3f7', whiteSpace: 'nowrap' }
   const sep = { borderLeft: '0.5px solid #e6edf3' }
   const primeraDe = c => COLS.find(x => x.grupo === c.grupo) === c
   const nCols = COLS.length + (conFinca ? 2 : 1)
 
   return (
     <div style={{ overflowX: 'auto', background: 'white', borderRadius: '10px', border: '0.5px solid ' + BORDE }}>
-      <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: conFinca ? '1380px' : '1280px' }}>
+      <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: conFinca ? '1100px' : '1000px' }}>
         <thead>
           <tr>
             <th colSpan={conFinca ? 2 : 1} />

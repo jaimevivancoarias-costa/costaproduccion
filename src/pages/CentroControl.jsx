@@ -140,7 +140,7 @@ export default function CentroControl({ onAbrirFinca }) {
 
   if (pisc == null) return <div style={{ padding: '2rem 1.5rem', color: GRIS, fontSize: '13px' }}>Cargando el resumen de producción…</div>
 
-  const marco = { padding: '1.4rem 1.5rem', maxWidth: '1280px', background: '#eef2f6', minHeight: 'calc(100vh - 56px)' }
+  const marco = { padding: '1.4rem 1.5rem', background: '#eef2f6', minHeight: 'calc(100vh - 56px)' }
   const irGrupo = () => setVista({ finca: null, ciclo: null })
   const irFinca = fid => setVista({ finca: fid, ciclo: null })
   const irPiscina = p => setVista({ finca: p.finca_id, ciclo: p.ciclo_id })
