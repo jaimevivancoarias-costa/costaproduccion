@@ -8,7 +8,6 @@ import { NAVY, AZUL, GRIS, VERDE, AMBAR, ROJO, BORDE, num1, num2, pct0, signo, f
 import Filtros, { FILTROS_VACIOS } from '../components/ccFiltros'
 import TablaPiscinas from '../components/ccTablaPiscinas'
 import CentroControlFinca from './CentroControlFinca'
-import CentroControlPiscina from './CentroControlPiscina'
 
 // Resumen de producción (antes "Centro de control"). Todas las fincas que el usuario ve.
 // Arriba: filtros (chips) y 4 tarjetas de alerta. Abajo: cómo va cada finca; la flechita
@@ -124,14 +123,12 @@ export default function CentroControl({ onAbrirFinca }) {
   const irPiscina = p => setVista({ finca: p.finca_id, ciclo: p.ciclo_id })
   const irEstimacion = p => onAbrirFinca && onAbrirFinca(p.finca_id, p.ciclo_id)
 
-  const pSel = vista.ciclo && pisc.find(p => p.ciclo_id === vista.ciclo)
-  if (pSel) return (
-    <div style={marco}><CentroControlPiscina p={pSel} plata={plata[pSel.ciclo_id]} onGrupo={irGrupo} onFinca={() => irFinca(pSel.finca_id)} /></div>
-  )
+  // Pantalla de finca (con la piscina elegida si se llegó desde una piscina).
   const fSel = vista.finca && (() => { const ps = pisc.filter(p => p.finca_id === vista.finca); return ps.length ? { id: vista.finca, nombre: ps[0].finca, ps, r: resumenFinca(ps) } : null })()
   if (fSel) return (
     <div style={marco}>
-      <CentroControlFinca finca={fSel} fca={fca[fSel.id]} plata={plata} onPiscina={irPiscina} onVolver={irGrupo} onEstimacion={() => onAbrirFinca && onAbrirFinca(fSel.id)} />
+      <CentroControlFinca finca={fSel} fca={fca[fSel.id]} plata={plata} filas={fSel.ps.map(p => ({ p, f: filaDe[p.ciclo_id] || {} }))} ciclo={vista.ciclo}
+        onVolver={irGrupo} onEstimacion={ciclo => onAbrirFinca && onAbrirFinca(fSel.id, ciclo || undefined)} />
     </div>
   )
 
@@ -241,7 +238,7 @@ export default function CentroControl({ onAbrirFinca }) {
                           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', marginBottom: '8px' }}>
                             <span style={{ fontSize: '12px', color: GRIS }}>Piscinas de {x.nombre}</span>
                             <span style={{ display: 'flex', gap: '16px' }}>
-                              <button onClick={() => irFinca(x.id)} style={enlace}>Gráfico y columnas por días ›</button>
+                              <button onClick={() => irFinca(x.id)} style={enlace}>Ver gráfico de la finca ›</button>
                               <button onClick={() => setAbiertas(s => ({ ...s, [x.id]: false }))} style={{ ...enlace, color: GRIS }}>× Cerrar</button>
                             </span>
                           </div>

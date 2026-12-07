@@ -75,7 +75,7 @@ export default function TablaPiscinas({ filas, conFinca = false, onEstimacion, o
                     <div style={{ background: 'white', border: '0.5px solid #c9d6e2', borderRadius: '8px', padding: '12px 14px' }}>
                       <Detalle p={p} f={f} />
                       <div style={{ display: 'flex', gap: '16px', marginTop: '10px' }}>
-                        <button onClick={() => onPiscina && onPiscina(p)} style={enlace}>Ver crecimiento y plata ›</button>
+                        <button onClick={() => onPiscina && onPiscina(p)} style={enlace}>Ver gráfico y plata ›</button>
                         <button onClick={() => onEstimacion && onEstimacion(p)} style={enlace}>Abrir Estimación completa ›</button>
                       </div>
                     </div>
