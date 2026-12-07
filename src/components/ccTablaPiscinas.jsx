@@ -10,16 +10,16 @@ const lb = n => n == null ? '—' : num0(n)
 const vacio = <span style={{ color: '#c9d3dc' }}>—</span>
 
 const COLS = [
-  { id: 'densM2', txt: 'cam/m²', grupo: 'Siembra', title: 'Camarones sembrados por m² al inicio del ciclo', v: f => f.densM2 ? num1(f.densM2) : vacio },
+  { id: 'densM2', txt: 'Cam/m²', grupo: 'Siembra', title: 'Camarones sembrados por m² al inicio del ciclo', v: f => f.densM2 >= 1 ? num1(f.densM2) : f.densM2 ? <span style={{ color: '#B7791F' }} title={`Densidad cargada: ${num0(f.densHa)}/ha — parece incompleta`}>Revisar</span> : vacio },
   { id: 'dias', txt: 'Días', grupo: 'Crecimiento', v: f => f.dias ?? vacio },
   { id: 'peso', txt: 'Peso', grupo: 'Crecimiento', v: f => f.peso != null ? `${num1(f.peso)} g` : vacio },
   { id: 'incSem', txt: 'Inc/sem', grupo: 'Crecimiento', title: 'Gramos que subió en la última semana', v: f => f.incSem != null ? num1(f.incSem) : vacio },
-  { id: 'teoDif', txt: 'vs teórico', grupo: 'Crecimiento', title: 'Peso real − teórico del domingo', v: f => f.teoDif != null ? <span style={{ color: f.teoDif >= 0 ? VERDE : ROJO }}>{signo(f.teoDif)}</span> : vacio },
+  { id: 'teoDif', txt: 'Vs teórico', grupo: 'Crecimiento', title: 'Peso real − teórico del domingo', v: f => f.teoDif != null ? <span style={{ color: f.teoDif >= 0 ? VERDE : ROJO }}>{signo(f.teoDif)}</span> : vacio },
   { id: 'producto', txt: 'Tipo', grupo: 'Alimento', v: f => f.producto || vacio, izq: true },
-  { id: 'lbHaSem', txt: 'lb/ha/sem', grupo: 'Alimento', title: 'Libras de alimento de los últimos 7 días por hectárea', v: f => lb(f.lbHaSem) },
+  { id: 'lbHaSem', txt: 'Lb/ha/sem', grupo: 'Alimento', title: 'Libras de alimento de los últimos 7 días por hectárea', v: f => lb(f.lbHaSem) },
   { id: 'debeMed', txt: 'Debe comer', grupo: 'Alimento', title: 'Libras por día según Estimación (escenario medio); mín y máx en el detalle', v: f => f.debe ? `${lb(f.debe.med)}/día` : vacio },
-  { id: 'lbHa', txt: 'lb/ha', grupo: 'Biomasa', v: f => lb(f.lbHa) },
-  { id: 'lbHaRaleo', txt: 'con raleo', grupo: 'Biomasa', title: 'lb/ha sumando lo que ya salió en raleos', v: f => lb(f.lbHaRaleo) },
+  { id: 'lbHa', txt: 'Lb/ha', grupo: 'Biomasa', v: f => lb(f.lbHa) },
+  { id: 'lbHaRaleo', txt: 'Con raleo', grupo: 'Biomasa', title: 'lb/ha sumando lo que ya salió en raleos', v: f => lb(f.lbHaRaleo) },
   { id: 'bio', txt: '100 · 90 · 80%', grupo: 'Biomasa', title: 'Biomasa por consumo al 100%, 90% y 80%', v: f => f.bio ? `${k(f.bio)} · ${k(f.bio90)} · ${k(f.bio80)}` : vacio },
   { id: 'fca', txt: '100 · 90 · 80%', grupo: 'FCA', title: 'Alimento acumulado ÷ (biomasa al 100/90/80% + raleos)', v: f => f.fca ? `${num2(f.fca)} · ${num2(f.fca90)} · ${num2(f.fca80)}` : vacio },
 ]
