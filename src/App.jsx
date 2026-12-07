@@ -43,13 +43,13 @@ const GRUPOS = [
   ] },
   { titulo: 'Planeación', items: [
     { id: 'presupuesto', nombre: 'Presupuesto',   icono: 'moneda' },
-    { id: 'cuadro',     nombre: 'Cuadro presupuestal', icono: 'moneda', soloJefe: true },
+    { id: 'cuadro',     nombre: 'Cuadro presupuestal', icono: 'moneda', soloJefe: true, esCuadro: true },
     { id: 'catalogo',   nombre: 'Catálogo',       icono: 'etiqueta', soloJefe: true },
     { id: 'estimacion', nombre: 'Estimación',     icono: 'diana', soloJefe: true },
   ] },
   { titulo: 'Análisis', items: [
     { id: 'control',    nombre: 'Resumen de producción', icono: 'pulso', soloJefe: true },
-    { id: 'dashboard',  nombre: 'Dashboard presupuestal', icono: 'dona', soloJefe: true },
+    { id: 'dashboard',  nombre: 'Dashboard presupuestal', icono: 'dona', soloJefe: true, esCuadro: true },
     { id: 'resumen',    nombre: 'Resumen',        icono: 'grid', soloJefe: true },
     { id: 'reportes',   nombre: 'Reportes',       icono: 'barras', soloJefe: true },
     { id: 'costos',     nombre: 'Costos',         icono: 'moneda', soloJefe: true },
@@ -81,7 +81,7 @@ function Icono({ tipo }) {
 }
 
 export default function App() {
-  const { user, nombre, fincas, esJefe, esJefeGlobal, cargando, logout } = useAuth()
+  const { user, nombre, fincas, esJefe, esJefeGlobal, sinCuadro, cargando, logout } = useAuth()
   const [fincaId, setFincaId] = useState(null)
   const [zona, setZona] = useState('jambeli')
   const [modulo, setModulo] = useState(() => lsGet('modulo', 'registro'))
@@ -181,14 +181,17 @@ export default function App() {
   useEffect(() => { if (panelInv === 'diesel') setPanelInv('insumos') }, [panelInv])
   useEffect(() => { lsSet('pptoTab', pptoTab) }, [pptoTab])
 
+  const permiteMod = m => m && (!m.soloJefe || esJefe) && (!m.soloJefeGlobal || esJefeGlobal)
+    && !(m.esCuadro && sinCuadro)
+
   // Si la página recordada es solo para jefe y el usuario no lo es, se
   // vuelve al Registro diario. Se espera a que el usuario termine de cargar:
   // si no, mientras carga aún no se sabe el rol y patearía al jefe sin razón.
   useEffect(() => {
     if (cargando) return
     const m = MODULOS.find(x => x.id === modulo)
-    if (m && ((m.soloJefe && !esJefe) || (m.soloJefeGlobal && !esJefeGlobal))) irModulo('registro')
-  }, [modulo, esJefe, esJefeGlobal, cargando])
+    if (m && !permiteMod(m)) irModulo('registro')
+  }, [modulo, esJefe, esJefeGlobal, sinCuadro, cargando])
 
   // Mantener la zona sincronizada con la finca elegida.
   useEffect(() => {
@@ -273,8 +276,8 @@ export default function App() {
   // lo devolvemos a Registro diario.
   useEffect(() => {
     const m = MODULOS.find(x => x.id === modulo)
-    if (m && ((m.soloJefe && !esJefe) || (m.soloJefeGlobal && !esJefeGlobal))) irModulo('registro')
-  }, [modulo, esJefe, esJefeGlobal])
+    if (m && !permiteMod(m)) irModulo('registro')
+  }, [modulo, esJefe, esJefeGlobal, sinCuadro])
 
   if (cargando) return <Centro>Cargando...</Centro>
   if (!user) return <IrAlPortal />
@@ -291,7 +294,6 @@ export default function App() {
   const finca = fincas.find(f => f.id === fincaId) || fincas[0]
   const soloLectura = finca.rol === 'visor'
   // Pestañas visibles según permiso (por si en localStorage quedó una de jefe).
-  const permiteMod = m => m && (!m.soloJefe || esJefe) && (!m.soloJefeGlobal || esJefeGlobal)
   const tabsVis = tabs.filter(id => permiteMod(MODULOS.find(m => m.id === id)))
 
   return (
@@ -402,7 +404,7 @@ export default function App() {
                       padding: '1.1rem 0.7rem', transition: 'width .12s',
                       display: 'flex', flexDirection: 'column' }}>
           {GRUPOS.map(grupo => {
-            const items = grupo.items.filter(m => (!m.soloJefe || esJefe) && (!m.soloJefeGlobal || esJefeGlobal))
+            const items = grupo.items.filter(permiteMod)
             if (!items.length) return null
             const abierto = gruposAbiertos[grupo.titulo] !== false
             return (
