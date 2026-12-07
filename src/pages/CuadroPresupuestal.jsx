@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef, Fragment } from 'react'
 import { supabase } from '../lib/supabase'
 import { dinero } from '../lib/fechas'
-import { armarDatos, resumirPeriodo, valorSubgrupo } from '../lib/cuadroDashboard'
+import { armarDatos, resumirPeriodo } from '../lib/cuadroDashboard'
 
 // Cuadro presupuestal · módulo Producción (F1 + F2)
 // Hoja mensual por finca: la contadora/jefe carga todos los costos del mes y la
@@ -1113,7 +1113,7 @@ function DItem({ on, onClick, children }) {
 }
 
 // ===== Comparar fincas · líneas interactivas por mes =====
-const FINCA_COLORS = ['#0D6CB0', '#BA7517', '#1D9E75', '#D4537E', '#7F77DD', '#378ADD', '#993C1D', '#0F6E56', '#854F0B', '#51606c']
+const FINCA_COLORS = ['#1f77b4', '#ff7f0e', '#2ca02c', '#d62728', '#9467bd', '#8c564b', '#e377c2', '#4d4d4d', '#bcbd22', '#17becf', '#022847', '#e6b800', '#00796b', '#ff9896']
 // métricas: ha·día TOTAL/REAL + cada grupo "por ha·día" (comparable entre fincas)
 const METRICAS = [['hadia_real', 'ha·día REAL'], ['hadia_total', 'ha·día TOTAL'],
   ...GRP.filter(([k]) => k !== 'BALANCEADO_LARVA').map(([k, l]) => ['g:' + k, l])]
@@ -1146,8 +1146,6 @@ function ComparaFincas({ visibles, idsSel, anio, data, cargando, meses: sel }) {
   if (grpSel) idsSel.forEach(fid => sel.forEach(m => { const o = data.porFinca[fid]?.[m]?.sub?.[grpSel]; if (o) Object.entries(o).forEach(([k, v]) => { if (v > 0.005) subStats[k] = (subStats[k] || 0) + v }) }))
   const subsDeGrupo = Object.entries(subStats).sort((a, b) => b[1] - a[1]).map(e => e[0])
   const subsActivos = subsDeGrupo.filter(s => subSel.includes(s))
-  const subActivo = subsActivos.length === 1 ? subsActivos[0] : null
-  const separados = subsActivos.length > 1   // una línea por subgrupo, sumando las fincas
   const toggleSub = s => setSubSel(subsActivos.includes(s) ? subsActivos.filter(x => x !== s) : [...subsActivos, s])
   const totalM = base === 'total'   // $ del mes (como el Cuadro)
   const porHa = base === 'hectarea' // $/ha del mes
@@ -1159,19 +1157,17 @@ function ComparaFincas({ visibles, idsSel, anio, data, cargando, meses: sel }) {
     const n = data.porFinca[fid]?.[m]; if (!n) return null
     if (metrica === 'hadia_total') return totalM ? n.ht * n.div : porHa ? n.ht * n.dias : n.ht
     if (metrica === 'hadia_real') return totalM ? n.hr * n.div : porHa ? n.hr * n.dias : n.hr
-    const raw = subActivo ? (n.sub?.[grpSel]?.[subActivo] || 0) : (n.grupos[grpSel] || 0)
+    const raw = subsActivos.length ? subsActivos.reduce((a, s) => a + (n.sub?.[grpSel]?.[s] || 0), 0) : (n.grupos[grpSel] || 0)
     return norm(raw, n)
   }
-  const series = (separados
-    ? subsActivos.map((s, i) => ({ fid: s, nombre: s, color: FINCA_COLORS[i % FINCA_COLORS.length], pts: sel.map(m => valorSubgrupo(data, idsSel, m, grpSel, s, base)) }))
-    : idsSel.map((fid, i) => ({ fid, nombre: visibles.find(x => x.id === fid)?.nombre || '', color: FINCA_COLORS[i % FINCA_COLORS.length], pts: sel.map(m => valOf(fid, m)) }))
-  ).filter(s => s.pts.some(v => v != null))
-  const quien = separados ? 'Subgrupo' : 'Finca'
+  const series = idsSel.map((fid, i) => ({ fid, nombre: visibles.find(x => x.id === fid)?.nombre || '', color: FINCA_COLORS[i % FINCA_COLORS.length], pts: sel.map(m => valOf(fid, m)) }))
+    .filter(s => s.pts.some(v => v != null))
   const todos = series.flatMap(s => s.pts).filter(v => v != null)
   const ymin = todos.length ? Math.min(...todos) : 0, ymax = todos.length ? Math.max(...todos) : 1
   const pad = (ymax - ymin) * 0.15 || 1
   const lo = Math.max(0, ymin - pad), hi = ymax + pad
-  const W = Math.max(360, Math.round(cw)), H = 230, L = 48, R = 14, T = 16, B = 34
+  const L = Math.max(48, 12 + 6 * Math.max(...[0, 0.25, 0.5, 0.75, 1].map(t => fmtV(lo + t * (hi - lo)).length)))
+  const W = Math.max(360, Math.round(cw)), H = 230, R = 14, T = 16, B = 34
   const n = sel.length
   const px = i => n <= 1 ? (L + (W - L - R) / 2) : L + i * (W - L - R) / (n - 1)
   const py = v => T + (1 - (v - lo) / (hi - lo || 1)) * (H - T - B)
@@ -1183,7 +1179,7 @@ function ComparaFincas({ visibles, idsSel, anio, data, cargando, meses: sel }) {
     for (let i = 0; i < n; i++) { const d = Math.abs(px(i) - x); if (d < bd) { bd = d; best = i } }
     setHover(best)
   }
-  const metLabel = ((METRICAS.find(m => m[0] === metrica) || [])[1] || '') + (subActivo ? ' · ' + subActivo : separados ? ` · ${subsActivos.length} subgrupos` : '')
+  const metLabel = ((METRICAS.find(m => m[0] === metrica) || [])[1] || '') + (subsActivos.length === 1 ? ' · ' + subsActivos[0] : subsActivos.length ? ` · ${subsActivos.length} subgrupos` : '')
   // ranking (promedio del periodo, más barata primero) y variación del periodo (último vs primero)
   const ranking = series.map(s => {
     const def = s.pts.filter(v => v != null)
@@ -1223,7 +1219,7 @@ function ComparaFincas({ visibles, idsSel, anio, data, cargando, meses: sel }) {
           <span style={{ fontSize: '10.5px', color: '#9fb0bf', textTransform: 'uppercase', letterSpacing: '.03em', marginRight: '2px' }}>Subgrupo</span>
           <button onClick={() => setSubSel([])} style={chip(!subsActivos.length)}>Todos</button>
           {subsDeGrupo.map(s => <button key={s} aria-pressed={subsActivos.includes(s)} onClick={() => toggleSub(s)} style={chip(subsActivos.includes(s))}>{s}</button>)}
-          <span style={{ flexBasis: '100%', fontSize: '10.5px', color: '#9fb0bf' }}>{separados ? 'Cada línea es un subgrupo, sumando las fincas elegidas.' : 'Marca dos o más subgrupos para compararlos entre sí.'}</span>
+          <span style={{ flexBasis: '100%', fontSize: '10.5px', color: '#9fb0bf' }}>{subsActivos.length > 1 ? 'Cada línea es una finca y suma los subgrupos marcados. El detalle de cada uno está en el desglose de abajo.' : 'Cada línea es una finca. Puedes marcar varios subgrupos y se suman.'}</span>
         </div>
       )}
       {series.length === 0 ? (
@@ -1273,7 +1269,7 @@ function ComparaFincas({ visibles, idsSel, anio, data, cargando, meses: sel }) {
           </span>
         ))}
       </div>
-      <div style={{ fontSize: '10.5px', color: '#9fb0bf', marginTop: '10px' }}>Pasa el cursor para ver el valor de cada {quien.toLowerCase()}. {totalM ? '“$ del mes” son los montos tal cual el Cuadro.' : porHa ? 'Por hectárea (÷ hectáreas) = gasto por ha del mes, comparable entre fincas de distinto tamaño.' : 'Por ha·día (÷ hectáreas ÷ días) para comparar fincas de distinto tamaño; usa “$ del mes” para cuadrar con el Cuadro.'}</div>
+      <div style={{ fontSize: '10.5px', color: '#9fb0bf', marginTop: '10px' }}>Pasa el cursor para ver el valor de cada finca. {totalM ? '“$ del mes” son los montos tal cual el Cuadro.' : porHa ? 'Por hectárea (÷ hectáreas) = gasto por ha del mes, comparable entre fincas de distinto tamaño.' : 'Por ha·día (÷ hectáreas ÷ días) para comparar fincas de distinto tamaño; usa “$ del mes” para cuadrar con el Cuadro.'}</div>
     </div>
 
     {/* RANKING */}
@@ -1286,7 +1282,7 @@ function ComparaFincas({ visibles, idsSel, anio, data, cargando, meses: sel }) {
             return (
               <div key={r.fid} style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                 <span style={{ width: '16px', color: '#9fb0bf', textAlign: 'right', fontSize: '11px' }}>{i + 1}</span>
-                <span title={r.nombre} style={{ width: separados ? '190px' : '96px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.nombre}</span>
+                <span title={r.nombre} style={{ width: '96px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.nombre}</span>
                 <span style={{ flex: 1, background: '#eef3f7', borderRadius: '5px', height: '15px', position: 'relative', minWidth: '40px' }}>
                   <span style={{ position: 'absolute', left: 0, top: 0, height: '15px', borderRadius: '5px', background: c[0], width: Math.max(3, 100 * r.avg / maxAvg) + '%' }} />
                 </span>
@@ -1305,12 +1301,12 @@ function ComparaFincas({ visibles, idsSel, anio, data, cargando, meses: sel }) {
     {/* MAPA DE CALOR */}
     {series.length > 0 && sel.length > 0 && (
       <div style={card}>
-        <div style={tit}>Mapa de calor · {metLabel} · {quien.toLowerCase()} × mes</div>
+        <div style={tit}>Mapa de calor · {metLabel} · finca × mes</div>
         <div style={{ overflowX: 'auto' }}>
-          <table style={{ borderCollapse: 'collapse', fontSize: '11.5px', width: '100%', tableLayout: 'fixed', minWidth: ((separados ? 190 : 108) + sel.length * 42) + 'px' }}>
+          <table style={{ borderCollapse: 'collapse', fontSize: '11.5px', width: '100%', tableLayout: 'fixed', minWidth: (108 + sel.length * 42) + 'px' }}>
             <thead>
               <tr style={{ color: '#9fb0bf' }}>
-                <th style={{ textAlign: 'left', padding: '4px 8px', fontWeight: 500, position: 'sticky', left: 0, background: 'white', width: separados ? '190px' : '108px' }}>{quien}</th>
+                <th style={{ textAlign: 'left', padding: '4px 8px', fontWeight: 500, position: 'sticky', left: 0, background: 'white', width: '108px' }}>Finca</th>
                 {sel.map(m => <th key={m} style={{ padding: '4px 6px', fontWeight: 500 }}>{MESES[m - 1].slice(0, 3)}</th>)}
               </tr>
             </thead>

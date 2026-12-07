@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { claveRubro, etiquetasRubros, armarDatos, resumirPeriodo, valorSubgrupo } from './cuadroDashboard.js'
+import { claveRubro, etiquetasRubros, armarDatos, resumirPeriodo } from './cuadroDashboard.js'
 
 // nombres repetidos por escritura
 assert.equal(claveRubro('Servicio de cuadrilla pesca y  estibas'), claveRubro('Servicio de cuadrilla estibas y pescas'))
@@ -28,11 +28,5 @@ const r = resumirPeriodo(datos, ['a', 'b'], [1, 2])
 assert.deepEqual(r.porFinca.map(f => [f.id, f.total, f.n]), [['a', 50, 2], ['b', 20, 1]])
 assert.equal(r.sub.INDIRECTOS.Transporte, 200 + 500)
 assert.equal(resumirPeriodo(datos, ['a'], [2]).porFinca[0].total, 60)
-
-// subgrupo sumando fincas
-assert.equal(valorSubgrupo(datos, ['a', 'b'], 1, 'INDIRECTOS', 'Transporte', 'total'), 600)
-assert.equal(valorSubgrupo(datos, ['a', 'b'], 1, 'INDIRECTOS', 'Transporte', 'hectarea'), 15)
-assert.equal(valorSubgrupo(datos, ['a', 'b'], 1, 'INDIRECTOS', 'Transporte', 'hadia'), 1.5)
-assert.equal(valorSubgrupo(datos, ['b'], 2, 'INDIRECTOS', 'Transporte', 'total'), null)
 
 console.log('cuadroDashboard: ok')
