@@ -1233,7 +1233,7 @@ export default function Estimacion({ finca, esJefe, nombre }) {
                 <div style={{ minWidth: '74px' }}><div style={{ fontSize: '11px', color: GRIS }}>Semanal</div><div style={{ fontSize: '22px', fontWeight: 500, color: NAVY }}>{num1(est.gDiaObs * 7)} <span style={{ fontSize: '11px', color: '#9fb0bf' }}>g/sem</span></div></div>
               </div>
               <div style={{ width: '0.5px', alignSelf: 'stretch', background: BORDE, minHeight: '46px' }} />
-              <div style={{ flex: '0 1 54%', minWidth: '200px' }}><Curva puntos={fila.muestreos || []} gramaje={fila.gramaje} teoricos={fila.teoricos || []} pl={fila.pl} curva={ccCurva} /></div>
+              <div style={{ flex: '1 1 54%', minWidth: '200px' }}><Curva puntos={fila.muestreos || []} gramaje={fila.gramaje} teoricos={fila.teoricos || []} pl={fila.pl} curva={ccCurva} /></div>
             </div>
             <div style={{ display: 'flex', gap: '14px', marginTop: '10px', fontSize: '11px', color: GRIS, flexWrap: 'wrap', alignItems: 'center' }}>
               <span><span style={{ display: 'inline-block', width: '14px', borderTop: '2px solid ' + AZUL, marginRight: '5px', verticalAlign: 'middle' }} />Observado</span>
@@ -2101,7 +2101,7 @@ function Curva({ puntos, gramaje, teoricos = [], pl = 0.5, curva = [] }) {
     ? curva.filter(r => r.dia >= 0 && r.dia <= diaMax)
     : [{ dia: 0, g: Math.max(pl, T[0].g) }, ...T.filter(r => r.g > pl && r.g <= gramaje * 1.08).map(r => ({ dia: r.diaEq - d0, g: r.g }))]
   if (obs.length < 2) return <div style={{ fontSize: '11.5px', color: '#9fb0bf', padding: '18px 0', textAlign: 'center' }}>Aún no hay suficientes muestreos para dibujar la curva.</div>
-  const W = 640, H = 118, padL = 6, padR = 10, padT = 10, padB = 8
+  const W = 640, H = 150, padL = 10, padR = 14, padT = 20, padB = 20
   const teo = [...teoricos].sort((a, b) => a.dia - b.dia)
   const todos = [...obs, ...obj, ...teo]
   const maxDia = Math.max(...todos.map(p => p.dia), 1)
@@ -2128,7 +2128,7 @@ function Curva({ puntos, gramaje, teoricos = [], pl = 0.5, curva = [] }) {
   const objG = h ? objEn(h.dia) : null
   return (
     <div style={{ position: 'relative' }}>
-      <svg viewBox={`0 0 ${W} ${H}`} width="100%" height="120" preserveAspectRatio="none" role="img" aria-label="Curva de crecimiento observado vs objetivo">
+      <svg viewBox={`0 0 ${W} ${H}`} width="100%" height={H} preserveAspectRatio="none" style={{ display: 'block' }} role="img" aria-label="Curva de crecimiento observado vs objetivo">
         {obj.length > 1 && <path d={linea(obj)} fill="none" stroke="#B4B2A9" strokeWidth="2" strokeDasharray="5 4" vectorEffect="non-scaling-stroke" />}
         {h && <line x1={sx(h.dia)} y1={padT - 2} x2={sx(h.dia)} y2={H - padB} stroke={BORDE} strokeWidth="1" vectorEffect="non-scaling-stroke" />}
         {teo.length > 1 && <path d={linea(teo)} fill="none" stroke="#BA7517" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />}
@@ -2139,6 +2139,18 @@ function Curva({ puntos, gramaje, teoricos = [], pl = 0.5, curva = [] }) {
         {obs.map((p, i) => <circle key={'h' + i} cx={sx(p.dia)} cy={sy(p.g)} r="12" fill="transparent" style={{ cursor: 'pointer' }}
           onMouseEnter={() => setHi(i)} onMouseLeave={() => setHi(null)} />)}
       </svg>
+      {/* El peso de cada muestreo, siempre visible. Van alternados arriba y abajo
+          para que no se monten; el último queda arriba. */}
+      {obs.map((p, i) => {
+        const arriba = (obs.length - 1 - i) % 2 === 0
+        return (
+          <div key={'p' + i} style={{ position: 'absolute', left: `${fx(p.dia)}%`, top: `${fy(p.g)}%`,
+            transform: `translate(${fx(p.dia) > 95 ? '-80%' : fx(p.dia) < 5 ? '-20%' : '-50%'}, ${arriba ? 'calc(-100% - 5px)' : '5px'})`,
+            fontSize: '10px', lineHeight: 1.2, color: NAVY, fontWeight: i === obs.length - 1 ? 700 : 500, whiteSpace: 'nowrap', pointerEvents: 'none' }}>
+            {num1(p.g)}
+          </div>
+        )
+      })}
       {h && (
         <div style={{ position: 'absolute', left: `${fx(h.dia)}%`, top: `${fy(h.g)}%`, transform: `translate(${fx(h.dia) > 70 ? '-100%' : fx(h.dia) < 15 ? '0' : '-50%'}, -125%)`, background: NAVY, color: '#fff', fontSize: '10.5px', fontWeight: 500, padding: '4px 8px', borderRadius: '6px', whiteSpace: 'nowrap', pointerEvents: 'none', zIndex: 2, textAlign: 'center' }}>
           <div>{num1(h.g)} g · {corta(h.fecha)}</div>
@@ -2174,11 +2186,11 @@ function BarrasSemana({ puntos }) {
   return (
     <div>
       <div style={{ fontSize: '11px', color: GRIS, marginBottom: '8px' }}>Crecimiento por semana <span style={{ color: '#9fb0bf' }}>(g ganados)</span></div>
-      <div style={{ display: 'flex', alignItems: 'flex-end', gap: '6px', height: '92px' }}>
+      <div style={{ display: 'flex', alignItems: 'flex-end', gap: '6px', height: '104px' }}>
         {sem.map((s, i) => {
           const esHoy = i === sem.length - 1
           const neg = s.dg < 0
-          const alturaPct = Math.max(4, (Math.abs(s.dg) / maxDG) * 100)
+          const alto = Math.max(3, (Math.abs(s.dg) / maxDG) * 72)
           const activo = i === hi
           return (
             <div key={i} onMouseEnter={() => setHi(i)} onMouseLeave={() => setHi(null)}
@@ -2189,7 +2201,8 @@ function BarrasSemana({ puntos }) {
                   <div style={{ opacity: 0.85, fontSize: '9.5px', marginTop: '1px' }}>{cortita(s.lunes)} – {cortita(domingoDe(s.lunes))}</div>
                 </div>
               )}
-              <div style={{ width: '100%', maxWidth: '30px', height: `${alturaPct}%`, background: neg ? ROJO : VERDE, opacity: activo ? 1 : esHoy ? 0.92 : 0.5, borderRadius: '3px 3px 0 0', transition: 'opacity .12s' }} />
+              <div style={{ fontSize: '10px', color: neg ? ROJO : VERDE, fontWeight: esHoy ? 700 : 500, marginBottom: '3px', whiteSpace: 'nowrap' }}>{s.dg >= 0 ? '+' : ''}{num1(s.dg)}</div>
+              <div style={{ width: '100%', maxWidth: '30px', height: `${alto}px`, background: neg ? ROJO : VERDE, opacity: activo ? 1 : esHoy ? 0.92 : 0.5, borderRadius: '3px 3px 0 0', transition: 'opacity .12s' }} />
               <div style={{ fontSize: '9px', color: esHoy ? NAVY : '#9fb0bf', marginTop: '4px', fontWeight: esHoy ? 500 : 400, whiteSpace: 'nowrap' }}>{esHoy ? 'Hoy' : cortita(s.lunes)}</div>
             </div>
           )
