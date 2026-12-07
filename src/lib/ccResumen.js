@@ -77,7 +77,7 @@ export function filaPiscina({ p, d, x, pl }) {
   const fcaA = pct => bio ? alim / (bio * pct + raleo) : null
   return {
     dias: p.dias, peso: p.peso != null ? Number(p.peso) : null, incSem: p.crec_sem != null ? Number(p.crec_sem) : null,
-    teorico: p.teorico != null ? Number(p.teorico) : null, teoDif: p.teorico_dif != null ? Number(p.teorico_dif) : null,
+    teorico: p.teorico != null ? Number(p.teorico) : null, teoFecha: p.teorico_fecha || null, teoDif: p.teorico_dif != null ? Number(p.teorico_dif) : null,
     producto: x?.producto || null, cons7, consAcum: d ? alim : null, debe,
     bio, bio90: bio ? bio * 0.9 : null, bio80: bio ? bio * 0.8 : null,
     lbHa: bio && ha ? bio / ha : null, lbHaRaleo: bio && ha ? (bio + raleo) / ha : null,
