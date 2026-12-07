@@ -4,6 +4,7 @@ import { hoyISO, corta, cortita, lunesDe, sumarDias, miles, dinero } from '../li
 import { estimar, cfgFinca, PARAM, sobrevDe, proyectarAMeta } from '../lib/estimacion'
 import { TABLA_CRECIMIENTO } from '../lib/estimacionTabla'
 import { construirDias, nivelCambio as nivelCambioDe, planVsEjecutado } from '../lib/calendario'
+import { diasAMeta, ritmoPropio } from '../lib/centroControl'
 import { precioPorGramaje, ENT_TALLAS, COLA_TALLAS, ENT_LISTA_DEF, COLA_LISTA_DEF, REND_ENTERO_DEF, REND_COLA_DEF, CV_DEF } from '../lib/precios'
 
 const NAVY = '#022847', AZUL = '#0D6CB0', BORDE = '#dce6ef', GRIS = '#7d8fa0'
@@ -16,6 +17,9 @@ const cumColor = r => r == null ? GRIS : (r >= 0.90 && r <= 1.10) ? VERDE : (r >
 const pct0 = n => Math.round(Number(n || 0) * 100) + '%'
 const diasEntre = (a, b) => Math.round((new Date(b) - new Date(a)) / 86400000)
 const domingoDe = iso => sumarDias(lunesDe(iso), 6)
+const sg1 = n => (Number(n) >= 0 ? '+' : '−') + num1(Math.abs(Number(n)))
+// Estado contra la curva real de las fincas (el mismo del Resumen de producción).
+const TONO_CC = { verde: 'ok', amarillo: 'alerta', rojo: 'malo' }
 
 // Nivel de confianza según la diferencia entre biomasa por consumo y densidad.
 function nivelBiomasa(difPct) {
@@ -263,6 +267,8 @@ export default function Estimacion({ finca, esJefe, nombre }) {
   const [tolvasTxt, setTolvasTxt] = useState('')
   // Modo diagnóstico de la ventana de consumo (solo lectura)
   const [diag, setDiag] = useState(false)
+  const [ccDe, setCcDe] = useState({})    // cicloId -> fila de fn_cc_piscinas (curva real, igual que el Resumen)
+  const [ccDet, setCcDet] = useState(null) // detalle de la piscina elegida: curva y proyección
   const [ventanaDias, setVentanaDias] = useState(14) // ventana de consumo oficial: 7 | 14 | 21 (plano, incluye ayunos)
   const [pendiente, setPendiente] = useState({}) // cicloId -> solicitud pendiente de aprobación (esta semana)
   const [bandeja, setBandeja] = useState(false)   // panel de aprobaciones pendientes
@@ -277,6 +283,20 @@ export default function Estimacion({ finca, esJefe, nombre }) {
   useEffect(() => { try { localStorage.setItem('baseCosto|' + finca.id, baseCosto) } catch { /* sin storage */ } }, [baseCosto, finca.id])
   useEffect(() => { try { localStorage.setItem('mesesProm|' + finca.id, String(mesesProm)) } catch { /* sin storage */ } }, [mesesProm, finca.id])
   useEffect(() => { try { localStorage.setItem('fijoHaDia|' + finca.id, JSON.stringify({ total: fijoTotal, real: fijoReal })) } catch { /* sin storage */ } }, [fijoTotal, fijoReal, finca.id])
+  // Estado contra la curva real (fn_cc_piscinas) y detalle de la piscina elegida.
+  useEffect(() => {
+    let vivo = true
+    supabase.schema('produccion').rpc('fn_cc_piscinas', { p_finca: finca.id })
+      .then(({ data }) => { if (vivo) { const m = {}; for (const r of (data || [])) m[r.ciclo_id] = r; setCcDe(m) } })
+    return () => { vivo = false }
+  }, [finca.id])
+  useEffect(() => {
+    if (!sel) { setCcDet(null); return }
+    let vivo = true
+    supabase.schema('produccion').rpc('fn_cc_piscina_detalle', { p_ciclo: sel })
+      .then(({ data }) => { if (vivo) setCcDet(data || []) })
+    return () => { vivo = false }
+  }, [sel])
   // Costo ha·día del Cuadro presupuestal. Si el mes actual ya tiene Cuadro, usa
   // ese; si no, promedia los N meses más recientes disponibles (N = mesesProm).
   useEffect(() => {
@@ -747,7 +767,18 @@ export default function Estimacion({ finca, esJefe, nombre }) {
     setPrecioOpts({ enteroLista: t.enteroLista.map(Number), colaLista: t.colaLista.map(Number), rendEntero: Number(t.rendEntero), rendCola: Number(t.rendCola), cv: Number(t.cv) })
     setEditPrecio(false); setAviso({ tipo: 'ok', texto: 'Precios de venta actualizados.' })
   }
-  const diasRest = est ? Math.max(0, est.diasProyectados - fila.dias) : 0
+  // Curva real: estado, días a la meta (a su ritmo si crece lento) y curva esperada.
+  const cc = fila ? ccDe[fila.cicloId] : null
+  const ccEval = cc && cc.estado !== 'gris' ? cc : null
+  const ccProy = (ccDet || []).filter(r => r.tipo === 'proy').sort((a, b) => a.fecha < b.fecha ? -1 : 1)
+  const ccCurva = (ccDet || []).filter(r => r.tipo === 'curva').map(r => ({ dia: r.dia, g: Number(r.med) }))
+  const ccDias = ccEval && ccProy.length
+    ? (Number(cc.desemp) < 0.9 ? diasAMeta(ritmoPropio(ccProy, cc.peso, cc.desemp), meta).med : diasAMeta(ccProy, meta).med)
+    : null
+  const diasRest = ccDias != null ? ccDias : est ? Math.max(0, est.diasProyectados - fila.dias) : 0
+  const diaLlega = fila ? fila.dias + diasRest : 0
+  const desempCC = ccEval && cc.desemp != null ? Number(cc.desemp) : null
+  const esperadoDia = ccEval && cc.crec_sem != null && Number(cc.desemp) > 0 ? Number(cc.crec_sem) / Number(cc.desemp) / 7 : null
   const estadoPlan = planEstadoDe({ est, v, bm, bloqueado, vig })
   // Matriz de escenarios: filas = supuesto de biomasa (% de la oficial), columnas
   // = intensidad. La recomendada es siempre 100% × escenario del motor (no baja
@@ -866,7 +897,7 @@ export default function Estimacion({ finca, esJefe, nombre }) {
     const pHoy = precioPorGramaje(gHoy, precioOpts)
     const ingresoHoy = bio * pHoy.mejor
     // Proyección a meta con el ritmo OBSERVADO reciente (si falla, cae a la curva).
-    const prO = proyectarAMeta({ gHoy, meta, biomasaActual: bio, finca: cfg, desempeno: est.desempeno })
+    const prO = proyectarAMeta({ gHoy, meta, biomasaActual: bio, finca: cfg, desempeno: desempCC != null ? Math.min(1.5, Math.max(0.3, desempCC)) : est.desempeno })
       || proyectarAMeta({ gHoy, meta, biomasaActual: bio, finca: cfg, desempeno: 1 })
     if (!prO) return { listo: true, gHoy, pHoy, ingresoHoy, bajoComercial }
     // Costos comunes (larva = hundido).
@@ -1052,7 +1083,7 @@ export default function Estimacion({ finca, esJefe, nombre }) {
       {cargando ? (
         <Caja><Centro>Cargando…</Centro></Caja>
       ) : vista === 'tablero' ? (
-        <TableroView tablero={tablero} pedidoNeto={pedidoNeto} invCorte={invCorte} reservaDias={reservaDias} finca={finca}
+        <TableroView tablero={tablero} ccDe={ccDe} pedidoNeto={pedidoNeto} invCorte={invCorte} reservaDias={reservaDias} finca={finca}
           onVer={id => { setSel(id); setVista('piscina'); setDesdeTablero(true) }} />
       ) : !fila ? (
         <Caja><Centro>No hay piscinas con muestreo de gramaje en esta finca a la fecha.<br />
@@ -1143,7 +1174,8 @@ export default function Estimacion({ finca, esJefe, nombre }) {
         ) : (() => {
           // Color del estado según el tono de la lectura: ok=verde, alerta=ámbar,
           // malo=rojo. El recuadro verde con ✓ ya no miente cuando dice "muy atrasado".
-          const tono = est.lectura.tono
+          const tono = ccEval ? (TONO_CC[cc.estado] || 'ok') : est.lectura.tono
+          const txtEstado = ccEval ? `${cc.motivo} · ${sg1(cc.desv_g)} g vs la curva (${sg1(Number(cc.desv_pct) * 100).replace(',0', '')}%)` : est.lectura.txt
           const T = tono === 'malo'
             ? { bg: '#FBEAEA', bd: '#f0d2d0', fuerte: ROJO, suave: '#8a4a48', icono: '!' }
             : tono === 'alerta'
@@ -1153,9 +1185,9 @@ export default function Estimacion({ finca, esJefe, nombre }) {
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', background: T.bg, border: '0.5px solid ' + T.bd, borderRadius: '12px', padding: '13px 16px', marginBottom: '14px' }}>
             <span style={{ width: '26px', height: '26px', borderRadius: '50%', background: T.fuerte, color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, flex: '0 0 auto' }}>{T.icono}</span>
             <div>
-              <div style={{ fontSize: '14.5px', fontWeight: 500, color: T.fuerte }}>{est.lectura.txt}</div>
+              <div style={{ fontSize: '14.5px', fontWeight: 500, color: T.fuerte }}>{txtEstado}</div>
               <div style={{ fontSize: '12.5px', color: T.suave }}>
-                Llegaría a {num1(est.metaUsa)} g en <b>{num1(diasRest)} días</b> (día {num1(est.diasProyectados)} de cultivo)
+                {ccEval && ccDias == null && ccProy.length ? <>A este ritmo no llega a {num1(meta)} g en 10 semanas</> : <>Llegaría a {num1(ccEval ? meta : est.metaUsa)} g en <b>{num1(diasRest)} días</b> (día {num1(diaLlega)} de cultivo){desempCC != null && desempCC < 0.9 ? ' a su ritmo' : ''}</>}
                 {!valdOk && bm && bm.nivel === 'precaución' && <span style={{ color: AMBAR }}> · ojo: biomasa con {Math.round(bm.difPct * 100)}% de diferencia</span>}
               </div>
               {valdOk && <div style={{ fontSize: '12px', color: difGrande ? AMBAR : T.suave, marginTop: '3px' }}>
@@ -1166,14 +1198,14 @@ export default function Estimacion({ finca, esJefe, nombre }) {
           )
         })()}
         {bloqueado && <div style={{ display: 'flex', alignItems: 'center', gap: '9px', fontSize: '12.5px', color: '#3d7a63', margin: '0 2px 14px' }}>
-          <span style={{ color: VERDE }}>✓</span>El crecimiento va {est.atrasoProyectado <= 0 ? 'adelantado ' + num1(Math.abs(est.atrasoProyectado)) + ' días' : 'atrasado ' + num1(est.atrasoProyectado) + ' días'} — pero no cambies la dosis hasta confirmar la biomasa.
+          <span style={{ color: VERDE }}>✓</span>{ccEval ? <>Crecimiento: {cc.motivo.toLowerCase()} ({sg1(cc.desv_g)} g vs la curva)</> : <>El crecimiento va {est.atrasoProyectado <= 0 ? 'adelantado ' + num1(Math.abs(est.atrasoProyectado)) + ' días' : 'atrasado ' + num1(est.atrasoProyectado) + ' días'}</>} — pero no cambies la dosis hasta confirmar la biomasa.
         </div>}
 
         {/* KPIs */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px,1fr))', gap: '11px', marginBottom: '14px' }}>
           <Kpi k="Gramaje hoy" v={num1(fila.gramaje)} u="g" />
           <Kpi k="Días de cultivo" v={String(fila.dias)} />
-          <Kpi k="Días restantes" v={num1(diasRest)} color={AZUL} nota={`llegaría en el día ${num1(est.diasProyectados)}`} />
+          <Kpi k="Días restantes" v={ccEval && ccDias == null && ccProy.length ? '70+' : num1(diasRest)} color={AZUL} nota={ccEval && ccDias == null && ccProy.length ? `no llega a ${num1(meta)} g en 10 semanas` : `llegaría en el día ${num1(diaLlega)}`} />
           <Kpi k="Biomasa seleccionada" v={miles(biomasaSel)} u="lb" nota={notaBio} notaColor={valdOk ? (difGrande ? AMBAR : AZUL) : (confianza === 'alta' ? VERDE : AMBAR)} />
         </div>
 
@@ -1182,7 +1214,7 @@ export default function Estimacion({ finca, esJefe, nombre }) {
           <Caja>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '12px', flexWrap: 'wrap', gap: '6px' }}>
               <Titulo sinMargen>Velocidad de crecimiento</Titulo>
-              <span style={{ fontSize: '11px', color: '#9fb0bf' }}>Observado vs Objetivo</span>
+              <span style={{ fontSize: '11px', color: '#9fb0bf' }}>Observado vs {ccCurva.length ? 'curva de las fincas' : 'objetivo'}</span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '22px', flexWrap: 'wrap' }}>
               <div style={{ display: 'flex', gap: '22px', flex: '0 0 auto' }}>
@@ -1190,23 +1222,29 @@ export default function Estimacion({ finca, esJefe, nombre }) {
                 <div style={{ minWidth: '74px' }}><div style={{ fontSize: '11px', color: GRIS }}>Semanal</div><div style={{ fontSize: '22px', fontWeight: 500, color: NAVY }}>{num1(est.gDiaObs * 7)} <span style={{ fontSize: '11px', color: '#9fb0bf' }}>g/sem</span></div></div>
               </div>
               <div style={{ width: '0.5px', alignSelf: 'stretch', background: BORDE, minHeight: '46px' }} />
-              <div style={{ flex: '0 1 54%', minWidth: '200px' }}><Curva puntos={fila.muestreos || []} gramaje={fila.gramaje} teoricos={fila.teoricos || []} pl={fila.pl} /></div>
+              <div style={{ flex: '0 1 54%', minWidth: '200px' }}><Curva puntos={fila.muestreos || []} gramaje={fila.gramaje} teoricos={fila.teoricos || []} pl={fila.pl} curva={ccCurva} /></div>
             </div>
             <div style={{ display: 'flex', gap: '14px', marginTop: '10px', fontSize: '11px', color: GRIS, flexWrap: 'wrap', alignItems: 'center' }}>
               <span><span style={{ display: 'inline-block', width: '14px', borderTop: '2px solid ' + AZUL, marginRight: '5px', verticalAlign: 'middle' }} />Observado</span>
-              <span><span style={{ display: 'inline-block', width: '14px', borderTop: '2px dashed #B4B2A9', marginRight: '5px', verticalAlign: 'middle' }} />Objetivo</span>
+              <span><span style={{ display: 'inline-block', width: '14px', borderTop: '2px dashed #B4B2A9', marginRight: '5px', verticalAlign: 'middle' }} />{ccCurva.length ? 'Curva' : 'Objetivo'}</span>
               {(fila.teoricos || []).length > 0 && <span><span style={{ display: 'inline-block', width: '7px', height: '7px', background: '#BA7517', marginRight: '5px', verticalAlign: 'middle' }} />Teórico (domingo)</span>}
+              {ccEval ? (
+                <span style={{ marginLeft: 'auto', color: Number(cc.desv_g) >= 0 ? VERDE : AMBAR, fontWeight: 500 }}>
+                  {Number(cc.desv_g) >= 0 ? '▲' : '▼'} {sg1(cc.desv_g)} g vs la curva{desempCC != null ? ` · Desempeño ${pct0(desempCC)}` : ''}
+                </span>
+              ) : (
               <span style={{ marginLeft: 'auto', color: est.atrasoProyectado <= 0 ? VERDE : AMBAR, fontWeight: 500 }}>
                 {est.atrasoProyectado <= 0 ? `▲ ${num1(Math.abs(est.atrasoProyectado))} días adelantado` : `▼ ${num1(est.atrasoProyectado)} días atrasado`} · Desempeño {pct0(est.desempeno)}
               </span>
+              )}
             </div>
             <div style={{ borderTop: '0.5px solid ' + BORDE, marginTop: '14px', paddingTop: '12px' }}>
               <BarrasSemana puntos={fila.muestreos || []} />
             </div>
             <div style={{ display: 'flex', gap: '9px', marginTop: '14px' }}>
               {[['Lineal desde la entrada', num2(fila.dias > 0 ? Math.max(0, fila.gramaje - (fila.pl || 0)) / fila.dias : 0) + ' g/día', NAVY],
-                ['Objetivo', num2(est.gDiaObjetivo) + ' g/día', NAVY],
-                ['Desempeño', pct0(est.desempeno), est.desempeno >= 1 ? VERDE : AMBAR],
+                esperadoDia != null ? ['Esperado a esa talla', num2(esperadoDia) + ' g/día', NAVY] : ['Objetivo', num2(est.gDiaObjetivo) + ' g/día', NAVY],
+                desempCC != null ? ['Desempeño (última semana)', pct0(desempCC), desempCC >= 0.9 ? VERDE : AMBAR] : ['Desempeño', pct0(est.desempeno), est.desempeno >= 1 ? VERDE : AMBAR],
                 ...(fila.teoUlt ? [[`Teórico ${corta(fila.teoUlt.fecha).slice(0, 5)}`,
                   num1(fila.teoUlt.g) + ' g' + (fila.teoUlt.dif != null ? ` · ${fila.teoUlt.dif >= 0 ? '+' : ''}${num1(fila.teoUlt.dif)}` : ''),
                   fila.teoUlt.dif == null ? NAVY : fila.teoUlt.dif >= 0 ? VERDE : ROJO]] : [])].map(([l, v, c]) => (
@@ -1269,8 +1307,13 @@ export default function Estimacion({ finca, esJefe, nombre }) {
                 <span style={{ ...celComp, color: GRIS }}>Sobrevivencia</span>
                 {ventanas.map(w => <span key={w.n} style={{ ...celComp, textAlign: 'center', borderLeft: '0.5px solid #eef3f7', fontWeight: w.n === ventanaDias ? 600 : 400, color: w.n === ventanaDias ? NAVY : GRIS }}>{pct0(w.sobrev)}</span>)}
                 <span style={{ ...celComp, color: '#9fb0bf', fontSize: '10.5px' }}>Ayunos / sin dato</span>
-                {ventanas.map(w => <span key={w.n} style={{ ...celComp, textAlign: 'center', borderLeft: '0.5px solid #eef3f7', fontSize: '10.5px', color: '#9fb0bf' }}>{w.ayuno} / {w.falt}</span>)}
+                {ventanas.map(w => <span key={w.n} style={{ ...celComp, textAlign: 'center', borderLeft: '0.5px solid #eef3f7', fontSize: '10.5px', color: w.falt > 0 ? AMBAR : '#9fb0bf', fontWeight: w.falt > 0 ? 500 : 400 }}>{w.ayuno} / {w.falt}</span>)}
               </div>
+              {(() => { const w = ventanas.find(x => x.n === ventanaDias); return w && w.falt > 0 ? (
+                <div style={{ display: 'flex', gap: '9px', alignItems: 'flex-start', marginTop: '10px', padding: '10px 12px', background: '#FBF5E9', border: '0.5px solid #ecd9b4', borderRadius: '9px', fontSize: '12.5px', color: '#6b5a3a', lineHeight: 1.5 }}>
+                  <span style={{ color: AMBAR, fontWeight: 600 }}>!</span>
+                  <span><b style={{ fontWeight: 500, color: AMBAR }}>{w.falt} {w.falt === 1 ? 'día sin registro' : 'días sin registro'} en la ventana de {w.n} días.</b> Cuentan como 0 y bajan la biomasa (no son ayunos). Completa el Registro diario o elige otra ventana.</span>
+                </div>) : null })()}
             </Caja>
           )}
 
@@ -1716,7 +1759,7 @@ function TablaDiagnostico({ filas, hasta }) {
 
 // Vista Tablero: piscinas ordenadas por urgencia. Las que requieren atención van
 // arriba como tarjetas; las que están al día, abajo en tabla compacta. Solo lectura.
-function TableroView({ tablero, pedidoNeto, invCorte, reservaDias, finca, onVer }) {
+function TableroView({ tablero, ccDe = {}, pedidoNeto, invCorte, reservaDias, finca, onVer }) {
   const [verPedido, setVerPedido] = useState(false)
   const [expP, setExpP] = useState(null)
   const netoTotal = pedidoNeto.reduce((t, p) => t + p.neto, 0)
@@ -1725,13 +1768,15 @@ function TableroView({ tablero, pedidoNeto, invCorte, reservaDias, finca, onVer 
   const estProd = { pedir: ['Pedir', AZUL], cubierto: ['Cubierto', VERDE], falta: ['Dato faltante', AMBAR] }
   // Estado de crecimiento a partir de la lectura biológica.
   const tonoInfo = t => t === 'malo' ? ['Muy atrasado', ROJO] : t === 'alerta' ? ['Atrasado', AMBAR] : ['En ritmo', VERDE]
+  // Tono de crecimiento: el de la curva real (como el Resumen); si no hay, la lectura de Estimación.
+  const tonoDe = r => { const c = ccDe[r.f.cicloId]; return c && c.estado !== 'gris' ? (TONO_CC[c.estado] || 'ok') : (r.est && r.est.lectura && r.est.lectura.tono) }
   const gSemDe = r => (r.est && r.est.gDiaObs > 0) ? r.est.gDiaObs * 7 : null
   // Motivo de atención (orden: cosechar/bloqueada = alta, resto = media). null = al día.
   const atencionDe = r => {
     if (r.bloqueado) return { sev: 3, label: 'Pendiente', txt: 'Validar biomasa para evaluar', col: ROJO, bd: '#e6c9c7' }
     if (r.rent && !r.rent.listo && !r.rent.noComercial && r.rent.valor < 0) return { sev: 3, label: 'Cosecha', txt: `Conviene cosechar · +${dinero(Math.abs(r.rent.valor))}`, col: ROJO, bd: '#e6c9c7' }
     if (!r.ap) return { sev: 2, label: 'Pendiente', txt: 'Falta aplicar escenario', col: AMBAR, bd: '#ecd9b4' }
-    if (r.est && r.est.lectura && r.est.lectura.tono === 'malo') return { sev: 2, label: 'Estado', txt: 'Crecimiento muy atrasado', col: AMBAR, bd: '#ecd9b4' }
+    if (tonoDe(r) === 'malo') return { sev: 2, label: 'Estado', txt: 'Crecimiento muy atrasado', col: AMBAR, bd: '#ecd9b4' }
     return null
   }
   const conMotivo = tablero.map(r => ({ r, a: atencionDe(r) }))
@@ -1748,7 +1793,7 @@ function TableroView({ tablero, pedidoNeto, invCorte, reservaDias, finca, onVer 
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '7px', marginBottom: '20px' }}>
         {atencion.map(({ r, a }) => {
-          const gs = gSemDe(r); const [gLbl, gCol] = tonoInfo(r.est && r.est.lectura && r.est.lectura.tono)
+          const gs = gSemDe(r); const [gLbl, gCol] = tonoInfo(tonoDe(r))
           return (
             <div key={r.f.cicloId} style={{ display: 'flex', alignItems: 'center', gap: '28px', flexWrap: 'wrap', background: 'white', border: '0.5px solid ' + a.bd, borderLeft: '3px solid ' + a.col, borderRadius: '10px', padding: '11px 18px' }}>
               <div style={{ minWidth: '84px' }}>
@@ -2029,14 +2074,18 @@ function TeoTxt({ t }) {
   return <span title={`Real ${num1(t.real)} g · teórico ${num1(t.g)} g (${corta(t.fecha)})`} style={{ color: t.dif >= 0 ? VERDE : ROJO, fontWeight: 500 }}>{t.dif >= 0 ? '+' : ''}{num1(t.dif)} g</span>
 }
 
-function Curva({ puntos, gramaje, teoricos = [], pl = 0.5 }) {
+function Curva({ puntos, gramaje, teoricos = [], pl = 0.5, curva = [] }) {
   const [hi, setHi] = useState(null)
   // Objetivo alineado a los días EN LA PISCINA: arranca en el peso de entrada (pl).
   const T = TABLA_CRECIMIENTO
   let d0 = T[0].diaEq
   for (let i = 1; i < T.length; i++) if (pl <= T[i].g) { const a = T[i - 1], b = T[i]; d0 = a.diaEq + (pl - a.g) / ((b.g - a.g) || 1) * (b.diaEq - a.diaEq); break }
-  const obj = [{ dia: 0, g: Math.max(pl, T[0].g) }, ...T.filter(r => r.g > pl && r.g <= gramaje * 1.08).map(r => ({ dia: r.diaEq - d0, g: r.g }))]
   const obs = [...puntos].sort((a, b) => a.dia - b.dia)
+  // Con curva real (la del Resumen) se dibuja esa; si no, el objetivo de la tabla.
+  const diaMax = obs.length ? obs[obs.length - 1].dia * 1.1 + 3 : 0
+  const obj = curva.length > 1
+    ? curva.filter(r => r.dia >= 0 && r.dia <= diaMax)
+    : [{ dia: 0, g: Math.max(pl, T[0].g) }, ...T.filter(r => r.g > pl && r.g <= gramaje * 1.08).map(r => ({ dia: r.diaEq - d0, g: r.g }))]
   if (obs.length < 2) return <div style={{ fontSize: '11.5px', color: '#9fb0bf', padding: '18px 0', textAlign: 'center' }}>Aún no hay suficientes muestreos para dibujar la curva.</div>
   const W = 640, H = 118, padL = 6, padR = 10, padT = 10, padB = 8
   const teo = [...teoricos].sort((a, b) => a.dia - b.dia)
@@ -2081,7 +2130,7 @@ function Curva({ puntos, gramaje, teoricos = [], pl = 0.5 }) {
           <div>{num1(h.g)} g · {corta(h.fecha)}</div>
           {objG != null && (
             <div style={{ opacity: 0.78, fontSize: '9.5px', marginTop: '1px' }}>
-              Objetivo {num1(objG)} g · {h.g >= objG ? '+' : ''}{num1(h.g - objG)} g
+              {curva.length > 1 ? 'Curva' : 'Objetivo'} {num1(objG)} g · {h.g >= objG ? '+' : ''}{num1(h.g - objG)} g
             </div>
           )}
           {(() => { const t = teo.find(x => x.fecha === h.fecha); return t ? (

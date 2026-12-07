@@ -50,7 +50,8 @@ export function chipsDe(f, nombres = {}) {
 // Todo lo que pide la tabla: crecimiento, alimento, biomasa, FCA, densidad, tolvas.
 export function filaPiscina({ p, d, x, pl }) {
   const ha = Number(p.hectareas) || 0
-  const bio = pl?.bio || null
+  // Biomasa = la misma de Estimación (al día del muestreo); la plata usa la llevada a hoy.
+  const bio = pl?.bioEst || pl?.bio || null
   const raleo = Number(x?.raleo_lb) || 0
   const cons7 = x ? Number(x.cons7_lb) || 0 : null
   const tolvas = Number(x?.tolvas) > 0 ? Number(x.tolvas) : null
