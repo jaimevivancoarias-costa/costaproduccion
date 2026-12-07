@@ -77,7 +77,7 @@ export default function EstimacionPrecios({ precioTmp, setPrecioTmp, onGuardar, 
             <label key={k} style={{ fontSize: '12px', color: GRIS, display: 'inline-flex', alignItems: 'center', gap: '6px' }}>{l} <input type="number" step="0.01" disabled={!puedeEditar} value={precioTmp[k]} onChange={e => setPrecioTmp(p => ({ ...p, [k]: e.target.value }))} style={inp} /></label>
           ))}
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '20px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 240px))', gap: '20px 56px' }}>
           {[['enteroLista', ENT_TALLAS, 'Entero · $/kg por pz/kg', 'entero', 'kg'], ['colaLista', COLA_TALLAS, 'Cola · $/lb por pz/lb', 'cola', 'libra']].map(([campo, tallas, tit, tipo, u]) => (
             <div key={campo}>
               <div style={titMini}>{tit}</div>
