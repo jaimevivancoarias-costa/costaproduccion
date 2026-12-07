@@ -1,0 +1,46 @@
+// Pruebas del Resumen de producción: filtros, chips, fila y orden.
+import { aplicarFiltros, chipsDe, filaPiscina, ordenar, pesoSiembra, mesDe } from './ccResumen.js'
+
+let fallos = 0
+const ok = (cond, msg) => { if (cond) console.log('✓', msg); else { fallos++; console.error('✗', msg) } }
+
+const ps = [
+  { ciclo_id: 'a', finca_id: 'F1', dias: 20, peso: 8, peso_entrada: 1.2, entrada: '2026-11-10' },
+  { ciclo_id: 'b', finca_id: 'F1', dias: 45, peso: 15, peso_entrada: 200, entrada: '2026-10-20' },
+  { ciclo_id: 'c', finca_id: 'F2', dias: 60, peso: 25, peso_entrada: 2, ancla_muestreo: true, entrada: '2026-10-05' },
+  { ciclo_id: 'd', finca_id: 'F2', dias: 35, peso: null, peso_entrada: 3, entrada: '2026-11-01' },
+]
+const x = { a: { producto: 'AQ 0.8', zona: 'puna' }, b: { producto: 'Max Ext 2.0', zona: 'puna' }, c: { producto: 'Max Ext 2.0', zona: 'jambeli' } }
+const ids = r => r.map(p => p.ciclo_id).join('')
+
+ok(ids(aplicarFiltros(ps, {})) === 'abcd', 'sin filtros → todas')
+ok(ids(aplicarFiltros(ps, { diasDesde: '30', diasHasta: '60' })) === 'bcd', 'días 30–60 (se escriben)')
+ok(ids(aplicarFiltros(ps, { gDesde: '10' })) === 'bc', 'gramaje solo desde; sin peso queda fuera')
+ok(ids(aplicarFiltros(ps, { gHasta: '15' })) === 'ab', 'gramaje solo hasta')
+ok(ids(aplicarFiltros(ps, { siembraHasta: '2' })) === 'a', 'peso de siembra: ignora larvas/gramo y anclas')
+ok(ids(aplicarFiltros(ps, { mes: '2026-11' })) === 'ad', 'mes de entrada')
+ok(ids(aplicarFiltros(ps, { alimento: 'Max Ext 2.0' }, x)) === 'bc', 'alimento')
+ok(ids(aplicarFiltros(ps, { zona: 'puna' }, x)) === 'ab', 'zona')
+ok(ids(aplicarFiltros(ps, { finca: 'F2', diasDesde: '40' }, x)) === 'c', 'finca + días combinados')
+ok(pesoSiembra(ps[1]) === null && mesDe('2026-11-10') === '2026-11', 'helpers')
+
+const ch = chipsDe({ diasDesde: '30', diasHasta: '60', gDesde: '10', zona: 'puna', finca: 'F1' }, { finca: { F1: 'Langisa' } })
+ok(ch.map(c => c.txt).join(' | ') === 'Días 30–60 | Gramaje desde 10 g | Puná | Langisa', 'chips legibles')
+
+// Fila
+const p = { finca: 'LANGISA', dias: 58, peso: 18.17, hectareas: 12.8, crec_sem: 2.65, teorico: 27.74, teorico_dif: -9.57, densidad_ini: 264149 }
+const d = { dias_ciclo: 58, larva: 3381104, pl: 0.6, cons14_lb: 36300, alim_lb: 104940, g_ini: 11.68, dias_ini: 43 }
+const f = filaPiscina({ p, d, x: { cons7_lb: 18150, producto: 'Max Ext 2.0', tolvas: 24, raleo_lb: 1000 }, pl: { bio: 78000 } })
+ok(Math.abs(f.lbHa - 78000 / 12.8) < 1e-6 && Math.abs(f.lbHaRaleo - 79000 / 12.8) < 1e-6, 'lb/ha y lb/ha con raleo')
+ok(Math.abs(f.fca - 104940 / 79000) < 1e-9, 'FCA = alimento ÷ (biomasa + raleos)')
+ok(f.bio90 === 70200 && f.bio80 === 62400, 'biomasa al 90 y 80%')
+ok(Math.abs(f.densM2 - 26.4149) < 1e-9 && Math.abs(f.lbTolva - 18150 / 7 / 24) < 1e-9, 'densidad por m² y lb por tolva')
+ok(f.debe && f.debe.min < f.debe.med && f.debe.med < f.debe.max, 'debe comer: mín < medio < máx')
+ok(filaPiscina({ p, d, x: null, pl: null }).bio === null, 'sin plata → sin biomasa')
+
+const o = ordenar([{ p: { piscina: 'P10' }, f: { peso: null } }, { p: { piscina: 'P2' }, f: { peso: 20 } }, { p: { piscina: 'P1' }, f: { peso: 10 } }], 'peso')
+ok(o.map(r => r.p.piscina).join(',') === 'P1,P2,P10', 'ordenar: vacíos al final')
+ok(ordenar([{ p: { piscina: 'P10' }, f: {} }, { p: { piscina: 'P2' }, f: {} }], 'piscina').map(r => r.p.piscina).join(',') === 'P2,P10', 'ordenar texto con números')
+
+if (fallos) { console.error(`\n${fallos} prueba(s) fallaron`); process.exit(1) }
+console.log('\nResumen de producción: todas las pruebas pasan')

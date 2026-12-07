@@ -42,13 +42,13 @@ const GRUPOS = [
     { id: 'inventario', nombre: 'Inventario',     icono: 'caja' },
   ] },
   { titulo: 'Planeación', items: [
-    { id: 'control',    nombre: 'Centro de control', icono: 'pulso', soloJefe: true },
     { id: 'presupuesto', nombre: 'Presupuesto',   icono: 'moneda' },
     { id: 'cuadro',     nombre: 'Cuadro presupuestal', icono: 'moneda', soloJefe: true },
     { id: 'catalogo',   nombre: 'Catálogo',       icono: 'etiqueta', soloJefe: true },
     { id: 'estimacion', nombre: 'Estimación',     icono: 'diana', soloJefe: true },
   ] },
   { titulo: 'Análisis', items: [
+    { id: 'control',    nombre: 'Resumen de producción', icono: 'pulso', soloJefe: true },
     { id: 'dashboard',  nombre: 'Dashboard presupuestal', icono: 'dona', soloJefe: true },
     { id: 'resumen',    nombre: 'Resumen',        icono: 'grid', soloJefe: true },
     { id: 'reportes',   nombre: 'Reportes',       icono: 'barras', soloJefe: true },
@@ -551,7 +551,7 @@ export default function App() {
           ) : tabId === 'historial' ? (
             <Historial key={finca.id} finca={finca} esJefe={esJefe} todasLasFincas={fincas.length} />
           ) : tabId === 'control' ? (
-            <CentroControl fincas={fincas} onAbrirFinca={fid => { setFincaId(fid); irModulo('estimacion') }} />
+            <CentroControl fincas={fincas} onAbrirFinca={(fid, ciclo) => { if (ciclo) { try { sessionStorage.setItem('estimacionAbrir', ciclo) } catch { /* sin storage */ } } setFincaId(fid); irModulo('estimacion'); if (ciclo) setTimeout(() => window.dispatchEvent(new CustomEvent('estimacion-abrir', { detail: ciclo })), 0) }} />
           ) : tabId === 'estimacion' ? (
             <Estimacion key={finca.id} finca={finca} esJefe={esJefe} nombre={nombre} />
           ) : tabId === 'dashboard' ? (

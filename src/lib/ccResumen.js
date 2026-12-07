@@ -1,0 +1,92 @@
+// Resumen de producción: filtros y fila por piscina (resumen de Estimación).
+// Usa lo que ya traen fn_cc_piscinas (p), fn_cc_plata (d), fn_cc_extra (x) y la
+// plata calculada en ccPlata (pl).
+import { estimar, cfgFinca } from './estimacion.js'
+
+// ── Filtros ──────────────────────────────────────────────────────────────────
+// f: { diasDesde, diasHasta, gDesde, gHasta, siembraDesde, siembraHasta, mes, alimento, zona, finca }
+// Los rangos aceptan solo "desde" o solo "hasta". Vacío = sin filtro.
+const num = v => v === '' || v == null ? null : Number(String(v).replace(',', '.'))
+const enRango = (v, desde, hasta) => {
+  const a = num(desde), b = num(hasta)
+  if (a == null && b == null) return true
+  if (v == null || !Number.isFinite(Number(v))) return false
+  return (a == null || Number(v) >= a) && (b == null || Number(v) <= b)
+}
+export const mesDe = iso => iso ? String(iso).slice(0, 7) : null   // 'AAAA-MM'
+// Peso de siembra creíble (la entrada a engorde; si no es creíble, no hay dato).
+export const pesoSiembra = p => !p.ancla_muestreo && Number(p.peso_entrada) > 0 && Number(p.peso_entrada) < 15 ? Number(p.peso_entrada) : null
+
+export function aplicarFiltros(ps, f, extraDe = {}) {
+  if (!f) return ps || []
+  return (ps || []).filter(p => {
+    const x = extraDe[p.ciclo_id] || {}
+    return enRango(p.dias, f.diasDesde, f.diasHasta)
+      && enRango(p.peso, f.gDesde, f.gHasta)
+      && enRango(pesoSiembra(p), f.siembraDesde, f.siembraHasta)
+      && (!f.mes || mesDe(p.entrada) === f.mes)
+      && (!f.alimento || x.producto === f.alimento)
+      && (!f.zona || x.zona === f.zona)
+      && (!f.finca || p.finca_id === f.finca)
+  })
+}
+
+// Chips de los filtros activos: [{ k, txt }] (k = claves a limpiar).
+export function chipsDe(f, nombres = {}) {
+  if (!f) return []
+  const r = []
+  const rango = (a, b, u) => num(a) != null && num(b) != null ? `${a}–${b}${u}` : num(a) != null ? `desde ${a}${u}` : `hasta ${b}${u}`
+  if (num(f.diasDesde) != null || num(f.diasHasta) != null) r.push({ k: ['diasDesde', 'diasHasta'], txt: `Días ${rango(f.diasDesde, f.diasHasta, '')}` })
+  if (num(f.gDesde) != null || num(f.gHasta) != null) r.push({ k: ['gDesde', 'gHasta'], txt: `Gramaje ${rango(f.gDesde, f.gHasta, ' g')}` })
+  if (num(f.siembraDesde) != null || num(f.siembraHasta) != null) r.push({ k: ['siembraDesde', 'siembraHasta'], txt: `Siembra ${rango(f.siembraDesde, f.siembraHasta, ' g')}` })
+  if (f.mes) r.push({ k: ['mes'], txt: `Entró ${nombres.mes?.[f.mes] || f.mes}` })
+  if (f.alimento) r.push({ k: ['alimento'], txt: f.alimento })
+  if (f.zona) r.push({ k: ['zona'], txt: f.zona === 'puna' ? 'Puná' : f.zona === 'jambeli' ? 'Jambelí' : f.zona })
+  if (f.finca) r.push({ k: ['finca'], txt: nombres.finca?.[f.finca] || 'Finca' })
+  return r
+}
+
+// ── Fila por piscina ─────────────────────────────────────────────────────────
+// Todo lo que pide la tabla: crecimiento, alimento, biomasa, FCA, densidad, tolvas.
+export function filaPiscina({ p, d, x, pl }) {
+  const ha = Number(p.hectareas) || 0
+  const bio = pl?.bio || null
+  const raleo = Number(x?.raleo_lb) || 0
+  const cons7 = x ? Number(x.cons7_lb) || 0 : null
+  const tolvas = Number(x?.tolvas) > 0 ? Number(x.tolvas) : null
+  // Cuánto debería comer por día (escenarios bajo/medio/alto de Estimación × biomasa).
+  let debe = null
+  if (d && bio && Number(p.peso) > 0) {
+    const pl0 = Number(d.pl) > 0 && Number(d.pl) < 15 ? Number(d.pl) : 0.5
+    const e = estimar({
+      area: ha, dias: d.dias_ciclo, pl: pl0, gramajeHoy: Number(p.peso), consumoAcum: Number(d.alim_lb) || 0,
+      larva: Number(d.larva) || 0, gInicio: d.g_ini != null ? Number(d.g_ini) : pl0, diasInicio: d.dias_ini ?? 0,
+      consumoVentana: (Number(d.cons14_lb) || 0) / 2, finca: cfgFinca(p.finca),
+    })
+    debe = { min: bio * e.plan.BAJO.tasaDia / 100, med: bio * e.plan.MEDIO.tasaDia / 100, max: bio * e.plan.ALTO.tasaDia / 100 }
+  }
+  const alim = Number(d?.alim_lb) || 0
+  return {
+    dias: p.dias, peso: p.peso != null ? Number(p.peso) : null, incSem: p.crec_sem != null ? Number(p.crec_sem) : null,
+    teorico: p.teorico != null ? Number(p.teorico) : null, teoDif: p.teorico_dif != null ? Number(p.teorico_dif) : null,
+    producto: x?.producto || null, cons7, consAcum: d ? alim : null, debe,
+    bio, bio90: bio ? bio * 0.9 : null, bio80: bio ? bio * 0.8 : null,
+    lbHa: bio && ha ? bio / ha : null, lbHaRaleo: bio && ha ? (bio + raleo) / ha : null,
+    lbHaSem: cons7 != null && ha ? cons7 / ha : null,
+    fca: bio ? alim / (bio + raleo) : null,
+    densHa: Number(p.densidad_ini) || null, densM2: Number(p.densidad_ini) ? Number(p.densidad_ini) / 10000 : null,
+    tolvas, lbTolva: tolvas && cons7 != null ? cons7 / 7 / tolvas : null,
+  }
+}
+
+// Orden de la tabla por una columna (los vacíos siempre al final).
+export function ordenar(filas, col, asc = true) {
+  return [...filas].sort((a, b) => {
+    const va = a.f[col] ?? a.p[col], vb = b.f[col] ?? b.p[col]
+    if (va == null && vb == null) return 0
+    if (va == null) return 1
+    if (vb == null) return -1
+    const r = typeof va === 'string' ? va.localeCompare(vb, 'es', { numeric: true }) : va - vb
+    return asc ? r : -r
+  })
+}
