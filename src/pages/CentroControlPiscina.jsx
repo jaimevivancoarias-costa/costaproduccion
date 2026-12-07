@@ -47,7 +47,7 @@ export default function CentroControlPiscina({ p, onGrupo, onFinca }) {
       <div style={{ display: 'flex', alignItems: 'baseline', gap: '10px', flexWrap: 'wrap', marginBottom: '4px' }}>
         <h2 style={{ fontSize: '19px', fontWeight: 500, margin: 0, color: NAVY }}>{p.finca} · {p.piscina}</h2>
         <Pill tono={p.estado}>{p.motivo}</Pill>
-        {a && <Pill tono={ACCIONES[a].col}>{ACCIONES[a].txt}</Pill>}
+        {a && ACCIONES[a].txt !== p.motivo && <Pill tono={ACCIONES[a].col}>{ACCIONES[a].txt}</Pill>}
       </div>
       <p style={{ fontSize: '12.5px', color: GRIS, margin: '0 0 12px' }}>
         Día {p.dias} de engorde · entró {cortita(p.entrada)}{p.peso_entrada && !p.ancla_muestreo ? ` a ${num1(p.peso_entrada)} g` : ''}

@@ -15,13 +15,15 @@ export default function CentroControlFinca({ finca, fca, onPiscina, onVolver, on
   const densidad = useMemo(() => alertasDensidad(ps), [ps])
   const densMed = useMemo(() => mediana(ps.map(p => Number(p.densidad_ini)).filter(x => x > 0)), [ps])
   const ap = accionPrincipal(r.acciones)
+  // La banda llega un poco más allá de la piscina más vieja (mín. 40, máx. 90 días).
+  const diasBanda = Math.min(90, Math.max(40, Math.max(0, ...ps.map(p => Number(p.dias) || 0)) + 10))
 
   useEffect(() => {
     let vivo = true
-    supabase.schema('produccion').rpc('fn_cc_banda', { p_finca: finca.id, p_w0: w0, p_dias: 90 })
+    supabase.schema('produccion').rpc('fn_cc_banda', { p_finca: finca.id, p_w0: w0, p_dias: diasBanda })
       .then(({ data }) => { if (vivo) setBanda((data || []).map(b => ({ x: b.dia, lo: Number(b.lo), med: Number(b.med), hi: Number(b.hi) }))) })
     return () => { vivo = false }
-  }, [finca.id, w0])
+  }, [finca.id, w0, diasBanda])
 
   // Piscinas con peso → puntos del gráfico (color por estado).
   const puntos = ps.filter(p => p.peso != null && p.dias_peso != null).map(p => ({
@@ -96,7 +98,7 @@ function TarjetaPiscina({ p, dens, onClick }) {
         {fl && <span style={{ color: fc }}> {fl}</span>}
       </div>
       <div style={{ fontSize: '11px', color: t.col, marginTop: '3px' }}>
-        {p.motivo}{a ? ` · ${ACCIONES[a].txt}` : ''}
+        {p.motivo}{a && ACCIONES[a].txt !== p.motivo ? ` · ${ACCIONES[a].txt}` : ''}
         {p.fecha_peso && <span style={{ color: GRIS }}> · peso {cortita(p.fecha_peso)}</span>}
       </div>
       {dens && <div style={{ fontSize: '11px', color: AMBAR, marginTop: '3px' }}>Densidad {dens > 1 ? 'alta' : 'baja'}: {num0(p.densidad_ini)}/ha ({dens > 1 ? '+' : '−'}{Math.round(Math.abs(dens - 1) * 100)}% vs la finca)</div>}
