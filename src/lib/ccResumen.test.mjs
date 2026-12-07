@@ -1,5 +1,5 @@
 // Pruebas del Resumen de producción: filtros, chips, fila y orden.
-import { aplicarFiltros, chipsDe, filaPiscina, ordenar, pesoSiembra, mesDe } from './ccResumen.js'
+import { aplicarFiltros, chipsDe, filaPiscina, ordenar, pesoSiembra, mesDe, sumaPorCiclo } from './ccResumen.js'
 
 let fallos = 0
 const ok = (cond, msg) => { if (cond) console.log('✓', msg); else { fallos++; console.error('✗', msg) } }
@@ -38,6 +38,10 @@ ok(Math.abs(f.densM2 - 26.4149) < 1e-9 && Math.abs(f.lbTolva - 18150 / 7 / 24) <
 ok(f.debe && f.debe.min < f.debe.med && f.debe.med < f.debe.max, 'debe comer: mín < medio < máx')
 ok(Math.abs(f.fca90 - 104940 / (78000 * 0.9 + 1000)) < 1e-9 && f.fca80 > f.fca90, 'FCA al 90 y 80%')
 ok(filaPiscina({ p, d, x: null, pl: null }).bio === null, 'sin plata → sin biomasa')
+ok(Math.abs(f.lbHaDia - 18150 / 12.8 / 7) < 1e-9, 'lb/ha/día = semana ÷ ha ÷ 7')
+ok(f.bioTolva === 78000 / 24 && Math.abs(f.bioTolva90 - 70200 / 24) < 1e-9 && Math.abs(f.bioTolva80 - 62400 / 24) < 1e-9, 'biomasa por tolva al 100/90/80%')
+ok(filaPiscina({ p, d, x: { cons7_lb: null, tolvas: 24 }, pl: null }).lbHaDia === null, 'sin lectura de la semana → sin lb/ha/día')
+ok(sumaPorCiclo([{ ciclo_id: 'a', libras: '5' }, { ciclo_id: 'a', libras: 7 }, { ciclo_id: 'b', libras: 1 }]).a === 12, 'suma por ciclo')
 
 const o = ordenar([{ p: { piscina: 'P10' }, f: { peso: null } }, { p: { piscina: 'P2' }, f: { peso: 20 } }, { p: { piscina: 'P1' }, f: { peso: 10 } }], 'peso')
 ok(o.map(r => r.p.piscina).join(',') === 'P1,P2,P10', 'ordenar: vacíos al final')

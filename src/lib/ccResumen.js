@@ -46,6 +46,12 @@ export function chipsDe(f, nombres = {}) {
   return r
 }
 
+// Libras por ciclo a partir de las filas de alimentación.
+export const sumaPorCiclo = rows => (rows || []).reduce((m, r) => {
+  m[r.ciclo_id] = (m[r.ciclo_id] || 0) + (Number(r.libras) || 0)
+  return m
+}, {})
+
 // ── Fila por piscina ─────────────────────────────────────────────────────────
 // Todo lo que pide la tabla: crecimiento, alimento, biomasa, FCA, densidad, tolvas.
 export function filaPiscina({ p, d, x, pl }) {
@@ -53,7 +59,7 @@ export function filaPiscina({ p, d, x, pl }) {
   // Biomasa = la misma de Estimación (al día del muestreo); la plata usa la llevada a hoy.
   const bio = pl?.bioEst || pl?.bio || null
   const raleo = Number(x?.raleo_lb) || 0
-  const cons7 = x ? Number(x.cons7_lb) || 0 : null
+  const cons7 = x && x.cons7_lb !== null ? Number(x.cons7_lb) || 0 : null
   const tolvas = Number(x?.tolvas) > 0 ? Number(x.tolvas) : null
   // Cuánto debería comer por día (escenarios bajo/medio/alto de Estimación × biomasa).
   let debe = null
@@ -75,10 +81,13 @@ export function filaPiscina({ p, d, x, pl }) {
     producto: x?.producto || null, cons7, consAcum: d ? alim : null, debe,
     bio, bio90: bio ? bio * 0.9 : null, bio80: bio ? bio * 0.8 : null,
     lbHa: bio && ha ? bio / ha : null, lbHaRaleo: bio && ha ? (bio + raleo) / ha : null,
-    lbHaSem: cons7 != null && ha ? cons7 / ha : null,
+    lbHaDia: cons7 != null && ha ? cons7 / ha / 7 : null,
     fca: fcaA(1), fca90: fcaA(0.9), fca80: fcaA(0.8),
     densHa: Number(p.densidad_ini) || null, densM2: Number(p.densidad_ini) ? Number(p.densidad_ini) / 10000 : null,
     tolvas, lbTolva: tolvas && cons7 != null ? cons7 / 7 / tolvas : null,
+    // Biomasa que le toca a cada tolva, al 100/90/80%.
+    bioTolva: bio && tolvas ? bio / tolvas : null,
+    bioTolva90: bio && tolvas ? bio * 0.9 / tolvas : null, bioTolva80: bio && tolvas ? bio * 0.8 / tolvas : null,
   }
 }
 
