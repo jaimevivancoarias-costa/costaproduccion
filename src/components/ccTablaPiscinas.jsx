@@ -1,10 +1,12 @@
 import { useState, Fragment } from 'react'
-import { ordenar } from '../lib/ccResumen'
+import { ordenar, nivelTolva } from '../lib/ccResumen'
+import { supabase } from '../lib/supabase'
+import { useAuth } from '../context/AuthContext'
 import { PARAM } from '../lib/estimacion'
 import { NAVY, GRIS, VERDE, ROJO, BORDE, num0, num1, num2, signo, enlace, Pill } from './ccUi'
 
 // Tabla de piscinas del Resumen de producción (resumen de Estimación).
-// Columnas agrupadas: Crecimiento · Alimento · Biomasa · FCA. Clic en el encabezado
+// Columnas agrupadas: Crecimiento · Alimento · Biomasa · FCA · Tolvas (editable). Clic en el encabezado
 // ordena; clic en la fila abre el detalle; doble clic abre la Estimación completa.
 const k = n => n == null ? '—' : n >= 10000 ? Math.round(n / 1000) + 'k' : (Math.round(n / 100) / 10).toLocaleString('es-EC') + 'k'
 const lb = n => n == null ? '—' : num0(n)
@@ -26,14 +28,86 @@ const COLS = [
   { id: 'lbHaRaleo', txt: 'Con raleo', grupo: 'Biomasa', title: 'lb/ha sumando lo que ya salió en raleos', v: f => lb(f.lbHaRaleo) },
   { id: 'bio', txt: '100 · 90 · 80%', grupo: 'Biomasa', title: 'Biomasa por consumo al 100%, 90% y 80%', v: f => f.bio ? `${k(f.bio)} · ${k(f.bio90)} · ${k(f.bio80)}` : vacio },
   { id: 'fca', txt: '100 · 90 · 80%', grupo: 'FCA', title: 'Alimento acumulado ÷ (biomasa al 100/90/80% + raleos)', v: f => f.fca ? `${num2(f.fca)} · ${num2(f.fca90)} · ${num2(f.fca80)}` : vacio },
-  { id: 'tolvas', txt: 'N°', grupo: 'Tolvas', title: 'Número de tolvas de la piscina', v: f => f.tolvas ?? vacio },
-  { id: 'bioTolva', txt: '100 · 90 · 80%', grupo: 'Tolvas', title: 'Biomasa por tolva (biomasa ÷ número de tolvas) al 100%, 90% y 80%', v: f => f.bioTolva ? `${k(f.bioTolva)} · ${k(f.bioTolva90)} · ${k(f.bioTolva80)}` : vacio },
+  { id: 'tolvas', txt: 'N°', grupo: 'Tolvas', title: 'Número de tolvas. Muévelo para ver cómo cambia la biomasa por tolva; solo se guarda con el botón Guardar' },
+  { id: 'bioTolva', txt: '100 · 90 · 80%', grupo: 'Tolvas', title: 'Biomasa por tolva al 100%, 90% y 80%. Verde: menos de 10.000 lb · amarillo: desde 10.000 · rojo: desde 12.000', v: f => <PorTolva f={f} /> },
 ]
 const GRUPOS = ['Siembra', 'Crecimiento', 'Alimento', 'Biomasa', 'FCA', 'Tolvas']
+
+const COLOR_TOLVA = { verde: ['#0F6E56', '#E1F5EE'], amarillo: ['#7A4F04', '#FCF0CF'], rojo: ['#A32D2D', '#FCE3E3'] }
+const miles = n => (n / 1000).toLocaleString('es-EC', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + 'k'
+function PorTolva({ f }) {
+  if (!f.bioTolva) return vacio
+  return (
+    <span style={{ display: 'inline-flex', gap: '3px' }}>
+      {[f.bioTolva, f.bioTolva90, f.bioTolva80].map((v, i) => {
+        const [color, fondo] = COLOR_TOLVA[nivelTolva(v)]
+        return <span key={i} style={{ color, background: fondo, borderRadius: '5px', padding: '2px 5px' }}>{miles(v)}</span>
+      })}
+    </span>
+  )
+}
+
+// La fila con el número de tolvas que se está probando (sin guardar todavía).
+function conPrueba(f, txt) {
+  if (txt === undefined) return f
+  const n = Number(txt) > 0 ? Number(txt) : null
+  return {
+    ...f, tolvas: n,
+    lbTolva: n && f.cons7 != null ? f.cons7 / 7 / n : null,
+    bioTolva: n && f.bio ? f.bio / n : null, bioTolva90: n && f.bio ? f.bio90 / n : null, bioTolva80: n && f.bio ? f.bio80 / n : null,
+  }
+}
+
+// − número + ; al cambiarlo aparecen Guardar (si tiene permiso) y Deshacer.
+function EditorTolvas({ real, txt, puedeGuardar, estado, onCambiar, onGuardar, onDeshacer }) {
+  const valor = txt === undefined ? (real ?? '') : txt
+  const cambiado = txt !== undefined && Number(txt) !== Number(real ?? 0)
+  const boton = { width: '20px', height: '20px', lineHeight: '17px', padding: 0, border: '0.5px solid ' + BORDE, borderRadius: '5px', background: 'white', color: NAVY, cursor: 'pointer', fontFamily: 'inherit', fontSize: '13px' }
+  const mover = d => onCambiar(String(Math.min(500, Math.max(0, (Number(valor) || 0) + d))))
+  return (
+    // Los clics aquí no abren el detalle ni la Estimación.
+    <div onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()} style={{ cursor: 'default' }}>
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+        <button type="button" aria-label="Quitar una tolva" onClick={() => mover(-1)} style={boton}>−</button>
+        <input aria-label="Número de tolvas" inputMode="numeric" value={valor} placeholder="—"
+          onChange={e => onCambiar(e.target.value.replace(/\D/g, '').slice(0, 3))}
+          onKeyDown={e => { if (e.key === 'Enter' && cambiado && puedeGuardar) onGuardar(); if (e.key === 'Escape') onDeshacer() }}
+          style={{ width: '30px', textAlign: 'center', fontFamily: 'inherit', fontSize: '12.5px', color: NAVY, border: '0.5px solid ' + (cambiado ? '#0D6CB0' : 'transparent'), borderRadius: '5px', padding: '1px 0', background: 'transparent' }} />
+        <button type="button" aria-label="Agregar una tolva" onClick={() => mover(1)} style={boton}>+</button>
+      </span>
+      {cambiado && (
+        <div style={{ fontSize: '10.5px', marginTop: '3px', display: 'flex', gap: '7px', justifyContent: 'center', alignItems: 'center' }}>
+          <span style={{ color: GRIS }}>antes {real ?? '—'}</span>
+          {puedeGuardar && <button type="button" disabled={estado === 'guardando' || txt === ''} onClick={onGuardar} style={{ ...enlace, fontSize: '10.5px' }}>{estado === 'guardando' ? 'Guardando…' : 'Guardar'}</button>}
+          <button type="button" onClick={onDeshacer} style={{ ...enlace, fontSize: '10.5px', color: GRIS }}>Deshacer</button>
+        </div>
+      )}
+      {estado && estado !== 'guardando' && <div role="alert" style={{ fontSize: '10.5px', color: ROJO, whiteSpace: 'normal', maxWidth: '150px', margin: '2px auto 0' }}>{estado}</div>}
+    </div>
+  )
+}
 
 export default function TablaPiscinas({ filas, conFinca = false, onEstimacion, onPiscina }) {
   const [orden, setOrden] = useState({ col: conFinca ? 'finca' : 'piscina', asc: true })
   const [abierta, setAbierta] = useState(null)
+  const { fincas } = useAuth()
+  const [prueba, setPrueba] = useState({})     // ciclo_id -> número de tolvas que se está probando
+  const [estados, setEstados] = useState({})   // ciclo_id -> 'guardando' o el error
+  const [guardadas, setGuardadas] = useState({}) // lo recién guardado, hasta que llega la recarga
+  const origen = new Map(filas.map(r => [r.p.ciclo_id, r.f]))
+  const sin = (o, id) => { const n = { ...o }; delete n[id]; return n }
+  const puedeGuardar = fid => { const x = fincas?.find(y => y.id === fid); return x?.rol === 'jefe' || !!x?.puedeTolvas }
+  const deshacer = id => { setPrueba(o => sin(o, id)); setEstados(o => sin(o, id)) }
+  async function guardar(p) {
+    const n = Number(prueba[p.ciclo_id])
+    setEstados(o => ({ ...o, [p.ciclo_id]: 'guardando' }))
+    const { error } = await supabase.schema('produccion').rpc('fn_guardar_tolvas', { p_piscina: p.piscina_id, p_tolvas: n })
+    if (error) { setEstados(o => ({ ...o, [p.ciclo_id]: 'No se guardó: ' + error.message })); return }
+    setGuardadas(o => ({ ...o, [p.ciclo_id]: { n, de: origen.get(p.ciclo_id) } }))
+    deshacer(p.ciclo_id)
+    window.dispatchEvent(new CustomEvent('produccion-tolvas', { detail: { piscinaId: p.piscina_id, tolvas: n } }))
+    window.dispatchEvent(new CustomEvent('produccion-datos-cambiaron'))
+  }
   const lista = ordenar(filas.map(r => ({ ...r, f: { ...r.f, debeMed: r.f.debe?.med ?? null, finca: r.p.finca, piscina: r.p.piscina } })), orden.col, orden.asc)
   const porCol = id => setOrden(o => ({ col: id, asc: o.col === id ? !o.asc : true }))
   const flechaOrden = id => orden.col === id ? (orden.asc ? ' ↑' : ' ↓') : ''
@@ -63,8 +137,12 @@ export default function TablaPiscinas({ filas, conFinca = false, onEstimacion, o
           </tr>
         </thead>
         <tbody>
-          {lista.map(({ p, f }) => {
+          {lista.map(({ p, f: base }) => {
             const on = abierta === p.ciclo_id
+            const g = guardadas[p.ciclo_id]
+            const recien = g && g.de === origen.get(p.ciclo_id) ? g.n : undefined   // al recargar manda la base
+            const real = recien ?? base.tolvas
+            const f = conPrueba(base, prueba[p.ciclo_id] ?? recien)
             return (
               <Fragment key={p.ciclo_id}>
                 <tr onClick={() => setAbierta(on ? null : p.ciclo_id)} onDoubleClick={() => onEstimacion && onEstimacion(p)}
@@ -74,7 +152,11 @@ export default function TablaPiscinas({ filas, conFinca = false, onEstimacion, o
                     <span style={{ display: 'inline-block', width: '7px', height: '7px', borderRadius: '50%', marginRight: '7px', background: ({ verde: '#1D9E75', amarillo: '#D99A2B', rojo: '#C94A48' })[p.estado] || '#a9b6c2' }} />
                     {p.piscina}
                   </td>
-                  {COLS.map(c => <td key={c.id} style={{ ...td, ...(primeraDe(c) ? sep : {}), textAlign: c.izq ? 'left' : 'center' }}>{c.v(f)}</td>)}
+                  {COLS.map(c => <td key={c.id} style={{ ...td, ...(primeraDe(c) ? sep : {}), textAlign: c.izq ? 'left' : 'center' }}>{c.id !== 'tolvas' ? c.v(f) : (
+                    <EditorTolvas real={real} txt={prueba[p.ciclo_id]} puedeGuardar={puedeGuardar(p.finca_id)} estado={estados[p.ciclo_id]}
+                      onCambiar={v => { setPrueba(o => ({ ...o, [p.ciclo_id]: v })); setEstados(o => sin(o, p.ciclo_id)) }}
+                      onGuardar={() => guardar(p)} onDeshacer={() => deshacer(p.ciclo_id)} />
+                  )}</td>)}
                 </tr>
                 {on && (
                   <tr><td colSpan={nCols} style={{ padding: '4px 10px 14px', background: 'white' }}>

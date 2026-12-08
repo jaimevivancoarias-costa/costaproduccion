@@ -1,5 +1,5 @@
 // Pruebas del Resumen de producción: filtros, chips, fila y orden.
-import { aplicarFiltros, chipsDe, filaPiscina, ordenar, pesoSiembra, mesDe, sumaPorCiclo } from './ccResumen.js'
+import { aplicarFiltros, chipsDe, filaPiscina, ordenar, pesoSiembra, mesDe, sumaPorCiclo, nivelTolva } from './ccResumen.js'
 
 let fallos = 0
 const ok = (cond, msg) => { if (cond) console.log('✓', msg); else { fallos++; console.error('✗', msg) } }
@@ -46,6 +46,8 @@ ok(sumaPorCiclo([{ ciclo_id: 'a', libras: '5' }, { ciclo_id: 'a', libras: 7 }, {
 const o = ordenar([{ p: { piscina: 'P10' }, f: { peso: null } }, { p: { piscina: 'P2' }, f: { peso: 20 } }, { p: { piscina: 'P1' }, f: { peso: 10 } }], 'peso')
 ok(o.map(r => r.p.piscina).join(',') === 'P1,P2,P10', 'ordenar: vacíos al final')
 ok(ordenar([{ p: { piscina: 'P10' }, f: {} }, { p: { piscina: 'P2' }, f: {} }], 'piscina').map(r => r.p.piscina).join(',') === 'P2,P10', 'ordenar texto con números')
+
+ok([9900, 9960, 11940, 11960, 15000].map(nivelTolva).join(',') === 'verde,amarillo,amarillo,rojo,rojo', 'semáforo por tolva: 10.000 amarillo, 12.000 rojo')
 
 if (fallos) { console.error(`\n${fallos} prueba(s) fallaron`); process.exit(1) }
 console.log('\nResumen de producción: todas las pruebas pasan')
