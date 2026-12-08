@@ -60,7 +60,7 @@ export function AuthProvider({ children }) {
 
       idCargado.current = u.id
       setUser(u)
-      await Promise.all([cargarNombre(u.id), cargarPermisos()])
+      await Promise.all([cargarNombre(u.id), cargarPermisos(u.id)])
     } catch {
       setCargando(false)
     }
@@ -76,11 +76,14 @@ export function AuthProvider({ children }) {
     if (data?.nombre) setNombre(data.nombre)
   }
 
-  async function cargarPermisos() {
+  async function cargarPermisos(id) {
     const { data } = await supabase
       .schema('produccion')
       .from('usuario_finca')
       .select('*, finca:finca_id (id, codigo, nombre, activa, zona)')
+      // Solo las filas propias: el jefe puede leer las de todos, y sin este filtro
+      // heredaba las marcas de otra persona (p. ej. no ver el presupuestal).
+      .eq('usuario_id', id)
 
     const filas = data || []
     // El jefe GLOBAL (rol 'jefe', finca_id nulo) ve las 11 fincas.
@@ -128,7 +131,7 @@ export function AuthProvider({ children }) {
     idCargado.current = session?.user?.id ?? null
     setUser(session?.user ?? null)
     if (session?.user) await cargarNombre(session.user.id)
-    await cargarPermisos()
+    await cargarPermisos(session?.user?.id)
     return {}
   }
 
