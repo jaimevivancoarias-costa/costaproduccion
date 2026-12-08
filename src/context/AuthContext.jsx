@@ -85,8 +85,8 @@ export function AuthProvider({ children }) {
     // la lista de fincas se queda acotada (rama de abajo).
     const contadora = filas.some(f => f.rol === 'contador')
     setEsJefe(jefe || contadora)
-    // Hay usuarios que ven todo menos lo reservado: Cuadro y Dashboard
-    // presupuestal, Costos y Reportes.
+    // Usuarios que no ven dólares: el Cuadro y el Dashboard presupuestal les
+    // salen en porcentajes, y Costos y Reportes quedan ocultos.
     setSinCuadro(filas.some(f => f.sin_cuadro))
     setEsJefeGlobal(jefe)   // solo el jefe global gestiona el catálogo
 
