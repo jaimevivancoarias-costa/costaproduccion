@@ -91,6 +91,13 @@ export function filaPiscina({ p, d, x, pl }) {
   }
 }
 
+// Semáforo de biomasa por tolva: desde 12.000 lb rojo, desde 10.000 amarillo,
+// menos de eso verde. Se redondea a 100 lb, que es lo que se ve en pantalla.
+export function nivelTolva(lb) {
+  const v = Math.round(lb / 100) * 100
+  return v >= 12000 ? 'rojo' : v >= 10000 ? 'amarillo' : 'verde'
+}
+
 // Orden de la tabla por una columna (los vacíos siempre al final).
 export function ordenar(filas, col, asc = true) {
   return [...filas].sort((a, b) => {

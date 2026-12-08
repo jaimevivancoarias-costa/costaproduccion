@@ -109,7 +109,7 @@ export function AuthProvider({ children }) {
     setFincas(
       filas
         .filter(f => f.finca && f.finca.activa)
-        .map(f => ({ ...f.finca, rol: f.rol }))
+        .map(f => ({ ...f.finca, rol: f.rol, puedeTolvas: !!f.puede_tolvas }))
         .sort((a, b) => a.nombre.localeCompare(b.nombre))
     )
     setCargando(false)

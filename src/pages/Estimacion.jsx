@@ -200,6 +200,12 @@ export default function Estimacion({ finca, esJefe, nombre }) {
   const [fuenteSel, setFuenteSel] = useState('consumo')
   const [aprobTxt, setAprobTxt] = useState('')
   // Tolvas
+  // Si se guardan desde el Resumen de producción, esta pestaña abierta se actualiza.
+  useEffect(() => {
+    const fn = e => setCiclos(cs => cs.map(c => c.piscinaId === e.detail.piscinaId ? { ...c, tolvas: e.detail.tolvas } : c))
+    window.addEventListener('produccion-tolvas', fn)
+    return () => window.removeEventListener('produccion-tolvas', fn)
+  }, [])
   const [editTolvas, setEditTolvas] = useState(false)
   const [tolvasTxt, setTolvasTxt] = useState('')
   // Modo diagnóstico de la ventana de consumo (solo lectura)
