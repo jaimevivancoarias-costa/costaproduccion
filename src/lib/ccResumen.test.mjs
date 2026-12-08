@@ -49,5 +49,7 @@ ok(ordenar([{ p: { piscina: 'P10' }, f: {} }, { p: { piscina: 'P2' }, f: {} }], 
 
 ok([9900, 9960, 11940, 11960, 15000].map(nivelTolva).join(',') === 'verde,amarillo,amarillo,rojo,rojo', 'semáforo por tolva: 10.000 amarillo, 12.000 rojo')
 
+ok(Math.abs(f.lbHa90 - 78000 * 0.9 / 12.8) < 1e-9 && Math.abs(f.lbHaRaleo80 - (78000 * 0.8 + 1000) / 12.8) < 1e-9, 'lb/ha al 90 y 80%, el raleo se suma completo')
+
 if (fallos) { console.error(`\n${fallos} prueba(s) fallaron`); process.exit(1) }
 console.log('\nResumen de producción: todas las pruebas pasan')

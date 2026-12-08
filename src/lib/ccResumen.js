@@ -80,7 +80,10 @@ export function filaPiscina({ p, d, x, pl }) {
     teorico: p.teorico != null ? Number(p.teorico) : null, teoFecha: p.teorico_fecha || null, teoDif: p.teorico_dif != null ? Number(p.teorico_dif) : null,
     producto: x?.producto || null, cons7, consAcum: d ? alim : null, debe,
     bio, bio90: bio ? bio * 0.9 : null, bio80: bio ? bio * 0.8 : null,
-    lbHa: bio && ha ? bio / ha : null, lbHaRaleo: bio && ha ? (bio + raleo) / ha : null,
+    // lb/ha al 100/90/80% de la biomasa; "con raleo" suma completo lo que ya salió.
+    lbHa: bio && ha ? bio / ha : null, lbHa90: bio && ha ? bio * 0.9 / ha : null, lbHa80: bio && ha ? bio * 0.8 / ha : null,
+    lbHaRaleo: bio && ha ? (bio + raleo) / ha : null,
+    lbHaRaleo90: bio && ha ? (bio * 0.9 + raleo) / ha : null, lbHaRaleo80: bio && ha ? (bio * 0.8 + raleo) / ha : null,
     lbHaDia: cons7 != null && ha ? cons7 / ha / 7 : null,
     fca: fcaA(1), fca90: fcaA(0.9), fca80: fcaA(0.8),
     densHa: Number(p.densidad_ini) || null, densM2: Number(p.densidad_ini) ? Number(p.densidad_ini) / 10000 : null,
