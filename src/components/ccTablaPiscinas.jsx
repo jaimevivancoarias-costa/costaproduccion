@@ -9,7 +9,6 @@ import { NAVY, GRIS, VERDE, ROJO, BORDE, num0, num1, num2, signo, enlace, Pill }
 // Columnas agrupadas: Crecimiento · Alimento · Biomasa · FCA · Tolvas (editable). Clic en el encabezado
 // ordena; clic en la fila abre el detalle; doble clic abre la Estimación completa.
 const k = n => n == null ? '—' : n >= 10000 ? Math.round(n / 1000) + 'k' : (Math.round(n / 100) / 10).toLocaleString('es-EC') + 'k'
-const lb = n => n == null ? '—' : num0(n)
 const vacio = <span style={{ color: '#c9d3dc' }}>—</span>
 const diaMes = iso => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
 const sacos = n => num1(n / PARAM.pesoSaco)   // mismo peso de saco que Estimación
@@ -24,9 +23,9 @@ const COLS = [
   { id: 'producto', txt: 'Tipo', grupo: 'Alimento', v: f => f.producto || vacio, izq: true },
   { id: 'lbHaDia', txt: 'Lb/ha/día', grupo: 'Alimento', title: 'Alimento de los 7 días hasta ayer ÷ hectáreas ÷ 7', v: f => f.lbHaDia != null ? num1(f.lbHaDia) : vacio },
   { id: 'debeMed', txt: 'Debe comer', grupo: 'Alimento', title: 'Sacos por día según Estimación (escenario medio); mín y máx en el detalle', v: f => f.debe ? `${sacos(f.debe.med)} sacos/día` : vacio },
-  { id: 'lbHa', txt: 'Lb/ha', grupo: 'Biomasa', v: f => lb(f.lbHa) },
-  { id: 'lbHaRaleo', txt: 'Con raleo', grupo: 'Biomasa', title: 'lb/ha sumando lo que ya salió en raleos', v: f => lb(f.lbHaRaleo) },
-  { id: 'bio', txt: '100 · 90 · 80%', grupo: 'Biomasa', title: 'Biomasa por consumo al 100%, 90% y 80%', v: f => f.bio ? `${k(f.bio)} · ${k(f.bio90)} · ${k(f.bio80)}` : vacio },
+  { id: 'lbHa', txt: <>Lb/ha<br />100 · 90 · 80%</>, grupo: 'Biomasa', title: 'Libras por hectárea al 100%, 90% y 80% de la biomasa', v: f => f.lbHa ? `${miles(f.lbHa)} · ${miles(f.lbHa90)} · ${miles(f.lbHa80)}` : vacio },
+  { id: 'lbHaRaleo', txt: <>Con raleo<br />100 · 90 · 80%</>, grupo: 'Biomasa', title: 'lb/ha al 100%, 90% y 80%, sumando lo que ya salió en raleos', v: f => f.lbHaRaleo ? `${miles(f.lbHaRaleo)} · ${miles(f.lbHaRaleo90)} · ${miles(f.lbHaRaleo80)}` : vacio },
+  { id: 'bio', txt: <>Total<br />100 · 90 · 80%</>, grupo: 'Biomasa', title: 'Biomasa por consumo al 100%, 90% y 80%', v: f => f.bio ? `${k(f.bio)} · ${k(f.bio90)} · ${k(f.bio80)}` : vacio },
   { id: 'fca', txt: '100 · 90 · 80%', grupo: 'FCA', title: 'Alimento acumulado ÷ (biomasa al 100/90/80% + raleos)', v: f => f.fca ? `${num2(f.fca)} · ${num2(f.fca90)} · ${num2(f.fca80)}` : vacio },
   { id: 'tolvas', txt: 'N°', grupo: 'Tolvas', title: 'Número de tolvas. Muévelo para ver cómo cambia la biomasa por tolva; solo se guarda con el botón Guardar' },
   { id: 'bioTolva', txt: '100 · 90 · 80%', grupo: 'Tolvas', title: 'Biomasa por tolva al 100%, 90% y 80%. Verde: menos de 10.000 lb · amarillo: desde 10.000 · rojo: desde 12.000', v: f => <PorTolva f={f} /> },
