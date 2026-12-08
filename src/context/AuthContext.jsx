@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 
 // AuthContext propio del modulo Produccion.
@@ -16,6 +16,7 @@ export function AuthProvider({ children }) {
   const [esJefeGlobal, setEsJefeGlobal] = useState(false)
   const [sinCuadro, setSinCuadro] = useState(false)
   const [cargando, setCargando] = useState(true)
+  const idCargado = useRef(null)   // de quién son los permisos que hay en pantalla
 
   useEffect(() => {
     iniciar()
@@ -25,6 +26,10 @@ export function AuthProvider({ children }) {
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_OUT' || !session) {
         setUser(null); setNombre(null); setFincas([]); setEsJefe(false); setEsJefeGlobal(false); setCargando(false)
+      } else if (idCargado.current && session.user.id !== idCargado.current) {
+        // Entró otra persona (p. ej. desde el Hub, en otra pestaña): recargar para
+        // no dejarle los menús y permisos del usuario anterior.
+        window.location.reload()
       } else if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
         setUser(session.user)
       }
@@ -53,6 +58,7 @@ export function AuthProvider({ children }) {
       const { data: { user: u }, error: eU } = await supabase.auth.getUser()
       if (eU || !u) { try { await supabase.auth.signOut({ scope: 'local' }) } catch { /* sin sesión */ } setUser(null); setCargando(false); return }
 
+      idCargado.current = u.id
       setUser(u)
       await Promise.all([cargarNombre(u.id), cargarPermisos()])
     } catch {
@@ -119,6 +125,7 @@ export function AuthProvider({ children }) {
     const { error } = await supabase.auth.signInWithPassword({ email, password })
     if (error) return { error }
     const { data: { session } } = await supabase.auth.getSession()
+    idCargado.current = session?.user?.id ?? null
     setUser(session?.user ?? null)
     if (session?.user) await cargarNombre(session.user.id)
     await cargarPermisos()
@@ -127,6 +134,7 @@ export function AuthProvider({ children }) {
 
   async function logout() {
     await supabase.auth.signOut({ scope: 'local' })
+    idCargado.current = null
     setUser(null)
     setNombre(null)
     setFincas([])
