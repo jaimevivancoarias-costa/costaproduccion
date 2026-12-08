@@ -22,7 +22,7 @@ const COLS = [
   { id: 'teoDif', txt: 'Vs teórico', grupo: 'Crecimiento', title: 'Peso real − teórico del domingo', v: f => f.teoDif != null ? <span style={{ color: f.teoDif >= 0 ? VERDE : ROJO }}>{signo(f.teoDif)}</span> : vacio },
   { id: 'producto', txt: 'Tipo', grupo: 'Alimento', v: f => f.producto || vacio, izq: true },
   { id: 'lbHaDia', txt: 'Lb/ha/día', grupo: 'Alimento', title: 'Alimento de los 7 días hasta ayer ÷ hectáreas ÷ 7', v: f => f.lbHaDia != null ? num1(f.lbHaDia) : vacio },
-  { id: 'debeMed', txt: 'Debe comer', grupo: 'Alimento', title: 'Sacos por día según Estimación (escenario medio); mín y máx en el detalle', v: f => f.debe ? `${sacos(f.debe.med)} sacos/día` : vacio },
+  { id: 'debeMed', txt: <>Debe comer<br />sacos/día<br />100 · 90 · 80%</>, grupo: 'Alimento', title: 'Sacos por día según Estimación (escenario medio) si la biomasa es el 100%, 90% o 80%; mín y máx en el detalle', v: f => f.debe ? [1, 0.9, 0.8].map(p => sacos(f.debe.med * p)).join(' · ') : vacio },
   { id: 'lbHa', txt: <>Lb/ha<br />100 · 90 · 80%</>, grupo: 'Biomasa', title: 'Libras por hectárea al 100%, 90% y 80% de la biomasa', v: f => f.lbHa ? `${miles(f.lbHa)} · ${miles(f.lbHa90)} · ${miles(f.lbHa80)}` : vacio },
   { id: 'lbHaRaleo', txt: <>Con raleo<br />100 · 90 · 80%</>, grupo: 'Biomasa', title: 'lb/ha al 100%, 90% y 80%, sumando lo que ya salió en raleos', v: f => f.lbHaRaleo ? `${miles(f.lbHaRaleo)} · ${miles(f.lbHaRaleo90)} · ${miles(f.lbHaRaleo80)}` : vacio },
   { id: 'bio', txt: <>Total<br />100 · 90 · 80%</>, grupo: 'Biomasa', title: 'Biomasa por consumo al 100%, 90% y 80%', v: f => f.bio ? `${k(f.bio)} · ${k(f.bio90)} · ${k(f.bio80)}` : vacio },
