@@ -22,6 +22,7 @@ const COLS = [
   { id: 'teoDif', txt: 'Vs teórico', grupo: 'Crecimiento', title: 'Peso real − teórico del domingo', v: f => f.teoDif != null ? <span style={{ color: f.teoDif >= 0 ? VERDE : ROJO }}>{signo(f.teoDif)}</span> : vacio },
   { id: 'producto', txt: 'Tipo', grupo: 'Alimento', v: f => f.producto || vacio, izq: true },
   { id: 'lbHaDia', txt: 'Lb/ha/día', grupo: 'Alimento', title: 'Alimento de los 7 días hasta ayer ÷ hectáreas ÷ 7', v: f => f.lbHaDia != null ? num1(f.lbHaDia) : vacio },
+  { id: 'sacosDia', txt: <>Come<br />sacos/día</>, grupo: 'Alimento', title: 'Sacos por día de toda la piscina: alimento de los 7 días hasta ayer ÷ 7. Para comparar con Debe comer', v: f => f.cons7 != null ? sacos(f.cons7 / 7) : vacio },
   { id: 'debeMed', txt: <>Debe comer<br />sacos/día<br />100 · 90 · 80%</>, grupo: 'Alimento', title: 'Sacos por día según Estimación (escenario medio) si la biomasa es el 100%, 90% o 80%; mín y máx en el detalle', v: f => f.debe ? [1, 0.9, 0.8].map(p => sacos(f.debe.med * p)).join(' · ') : vacio },
   { id: 'lbHa', txt: <>Lb/ha<br />100 · 90 · 80%</>, grupo: 'Biomasa', title: 'Libras por hectárea al 100%, 90% y 80% de la biomasa', v: f => f.lbHa ? `${miles(f.lbHa)} · ${miles(f.lbHa90)} · ${miles(f.lbHa80)}` : vacio },
   { id: 'lbHaRaleo', txt: <>Con raleo<br />100 · 90 · 80%</>, grupo: 'Biomasa', title: 'lb/ha al 100%, 90% y 80%, sumando lo que ya salió en raleos', v: f => f.lbHaRaleo ? `${miles(f.lbHaRaleo)} · ${miles(f.lbHaRaleo90)} · ${miles(f.lbHaRaleo80)}` : vacio },
@@ -107,7 +108,7 @@ export default function TablaPiscinas({ filas, conFinca = false, onEstimacion, o
     window.dispatchEvent(new CustomEvent('produccion-tolvas', { detail: { piscinaId: p.piscina_id, tolvas: n } }))
     window.dispatchEvent(new CustomEvent('produccion-datos-cambiaron'))
   }
-  const lista = ordenar(filas.map(r => ({ ...r, f: { ...r.f, debeMed: r.f.debe?.med ?? null, finca: r.p.finca, piscina: r.p.piscina } })), orden.col, orden.asc)
+  const lista = ordenar(filas.map(r => ({ ...r, f: { ...r.f, debeMed: r.f.debe?.med ?? null, sacosDia: r.f.cons7 ?? null, finca: r.p.finca, piscina: r.p.piscina } })), orden.col, orden.asc)
   const porCol = id => setOrden(o => ({ col: id, asc: o.col === id ? !o.asc : true }))
   const flechaOrden = id => orden.col === id ? (orden.asc ? ' ↑' : ' ↓') : ''
 
