@@ -192,6 +192,7 @@ function Detalle({ p, f }) {
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '14px 26px' }}>
       {item('Estado', <Pill tono={p.estado}>{p.motivo}</Pill>)}
       {item('Densidad inicial', f.densHa ? `${num0(f.densHa)}/ha` : '—', f.densM2 ? `${num1(f.densM2)} por m²` : null)}
+      {item('Total sembrado', f.sembrado ? num0(f.sembrado) : '—', f.sembrado ? 'animales que entraron a la piscina' : null)}
       {item('Consumo acumulado', f.consAcum != null ? `${num0(f.consAcum)} lb` : '—')}
       {item('Debe comer por día', f.debe ? `${sacos(f.debe.med)} sacos` : '—', f.debe ? `mín ${sacos(f.debe.min)} · máx ${sacos(f.debe.max)}` : null)}
       {item('Alimento de la semana', f.cons7 != null ? `${num0(f.cons7)} lb` : '—', '7 días hasta ayer, total de la piscina')}
