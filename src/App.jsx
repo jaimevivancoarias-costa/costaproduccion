@@ -19,6 +19,7 @@ import Historial from './pages/Historial'
 import Estimacion from './pages/Estimacion'
 import CentroControl from './pages/CentroControl'
 import CuadroPresupuestal, { DashboardPresupuestal } from './pages/CuadroPresupuestal'
+import { CuadroPct, DashboardPct } from './pages/PresupuestalPct'
 import Catalogo from './pages/Catalogo'
 import EnConstruccion from './pages/EnConstruccion'
 
@@ -43,13 +44,13 @@ const GRUPOS = [
   ] },
   { titulo: 'Planeación', items: [
     { id: 'presupuesto', nombre: 'Presupuesto',   icono: 'moneda' },
-    { id: 'cuadro',     nombre: 'Cuadro presupuestal', icono: 'moneda', soloJefe: true, reservado: true },
+    { id: 'cuadro',     nombre: 'Cuadro presupuestal', icono: 'moneda', soloJefe: true },
     { id: 'catalogo',   nombre: 'Catálogo',       icono: 'etiqueta', soloJefe: true },
     { id: 'estimacion', nombre: 'Estimación',     icono: 'diana', soloJefe: true },
   ] },
   { titulo: 'Análisis', items: [
     { id: 'control',    nombre: 'Resumen de producción', icono: 'pulso', soloJefe: true },
-    { id: 'dashboard',  nombre: 'Dashboard presupuestal', icono: 'dona', soloJefe: true, reservado: true },
+    { id: 'dashboard',  nombre: 'Dashboard presupuestal', icono: 'dona', soloJefe: true },
     { id: 'resumen',    nombre: 'Resumen',        icono: 'grid', soloJefe: true },
     { id: 'reportes',   nombre: 'Reportes',       icono: 'barras', soloJefe: true, reservado: true },
     { id: 'costos',     nombre: 'Costos',         icono: 'moneda', soloJefe: true, reservado: true },
@@ -557,9 +558,10 @@ export default function App() {
           ) : tabId === 'estimacion' ? (
             <Estimacion key={finca.id} finca={finca} esJefe={esJefe} nombre={nombre} />
           ) : tabId === 'dashboard' ? (
-            <DashboardPresupuestal fincas={fincas} />
+            sinCuadro ? <DashboardPct fincas={fincas} /> : <DashboardPresupuestal fincas={fincas} />
           ) : tabId === 'cuadro' ? (
-            <CuadroPresupuestal key={finca.id} finca={finca} fincas={fincas} esJefe={esJefe} nombre={nombre} />
+            sinCuadro ? <CuadroPct key={finca.id} finca={finca} />
+              : <CuadroPresupuestal key={finca.id} finca={finca} fincas={fincas} esJefe={esJefe} nombre={nombre} />
           ) : (
             <EnConstruccion modulo={MODULOS.find(m => m.id === tabId)} />
           )}
