@@ -86,6 +86,8 @@ export function filaPiscina({ p, d, x, pl }) {
     lbHaRaleo90: bio && ha ? (bio * 0.9 + raleo) / ha : null, lbHaRaleo80: bio && ha ? (bio * 0.8 + raleo) / ha : null,
     lbHaDia: cons7 != null && ha ? cons7 / ha / 7 : null,
     fca: fcaA(1), fca90: fcaA(0.9), fca80: fcaA(0.8),
+    // Animales que entraron a la piscina: la base de la densidad inicial.
+    sembrado: Number(p.animales_entrada) || null,
     densHa: Number(p.densidad_ini) || null, densM2: Number(p.densidad_ini) ? Number(p.densidad_ini) / 10000 : null,
     tolvas, lbTolva: tolvas && cons7 != null ? cons7 / 7 / tolvas : null,
     // Biomasa que le toca a cada tolva, al 100/90/80%.
