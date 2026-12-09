@@ -26,6 +26,15 @@ function Campo({ label, children }) {
   )
 }
 
+// La larva chica se mide en PLs por gramo (200 PLs/g = 0,005 g cada una); la
+// grande, en gramos. Se guarda siempre en gramos.
+const redondea = n => Math.round(n * 10) / 10
+export const textoTamano = g => {
+  const v = Number(g)
+  if (!(v > 0)) return null
+  return v < 0.05 ? `${redondea(1 / v).toLocaleString('es-EC')} PLs/g` : `${v.toLocaleString('es-EC')} g`
+}
+
 const rpc = (fn, args) => supabase.schema('produccion').rpc(fn, args)
 
 export async function agregarLarva({ cicloId, fecha, cantidad, laboratorioId, gramaje, observacion }) {
@@ -53,7 +62,10 @@ export default function DialogoLarva({ fila, inicial, laboratorios, onCancelar, 
   const [fecha, setFecha] = useState(inicial?.fecha || hoyISO())
   const [cantidad, setCantidad] = useState(inicial?.cantidad != null ? String(inicial.cantidad) : '')
   const [lab, setLab] = useState(inicial?.laboratorioId || '')
-  const [gramaje, setGramaje] = useState(inicial?.gramaje != null ? String(inicial.gramaje) : '')
+  // PLs por gramo (larva chica) o gramos. Al editar, se muestra como tenga más sentido.
+  const g0 = Number(inicial?.gramaje) > 0 ? Number(inicial.gramaje) : null
+  const [unidad, setUnidad] = useState(g0 ? (g0 < 0.05 ? 'pl' : 'g') : (fila.tipo === 'precria' ? 'pl' : 'g'))
+  const [gramaje, setGramaje] = useState(g0 ? String(g0 < 0.05 ? redondea(1 / g0) : g0) : '')
   const [obs, setObs] = useState(inicial?.observacion || '')
   const [enviando, setEnviando] = useState(false)
 
@@ -64,12 +76,21 @@ export default function DialogoLarva({ fila, inicial, laboratorios, onCancelar, 
   const total = base + (n || 0)
   const ha = Number(fila.hectareas) || 0
   const enMiles = n > 0 && n < 10000
+  const tam = numDec(gramaje)
+  // Siempre en gramos. 0 o vacío = sin dato.
+  const gramos = tam > 0 ? (unidad === 'pl' ? 1 / tam : tam) : null
+  const cambiaUnidad = u => {
+    if (u === unidad) return
+    // Pasa el número ya escrito a la otra unidad (200 PLs/g <-> 0,005 g).
+    if (tam > 0) setGramaje(String(u === 'pl' ? redondea(1 / tam) : Math.round(1000000 / tam) / 1000000))
+    setUnidad(u)
+  }
   const listo = fecha && n >= 10000 && !enviando
 
   async function enviar() {
     setEnviando(true)
     try {
-      await onGuardar({ fecha, cantidad: n, laboratorioId: lab || null, gramaje: numDec(gramaje), observacion: obs.trim() })
+      await onGuardar({ fecha, cantidad: n, laboratorioId: lab || null, gramaje: gramos, observacion: obs.trim() })
     } finally { setEnviando(false) }
   }
 
@@ -104,8 +125,24 @@ export default function DialogoLarva({ fila, inicial, laboratorios, onCancelar, 
             {laboratorios.map(l => <option key={l.id} value={l.id}>{l.nombre}</option>)}
           </select>
         </Campo>
-        <Campo label="Gramaje de la larva (g), opcional">
-          <input inputMode="decimal" value={gramaje} placeholder="Opcional" onChange={e => setGramaje(e.target.value)} style={entrada} />
+        <Campo label="Tamaño de la larva, opcional">
+          <div style={{ display: 'flex', gap: '6px', marginBottom: '7px' }}>
+            {[['pl', 'PLs por gramo'], ['g', 'Gramos']].map(([u, t]) => (
+              <button key={u} type="button" onClick={() => cambiaUnidad(u)}
+                style={{ padding: '6px 12px', fontSize: '12.5px', fontFamily: 'inherit', borderRadius: '8px', cursor: 'pointer',
+                         border: '0.5px solid ' + (unidad === u ? AZUL : BORDE), background: unidad === u ? '#E6F1FB' : 'white',
+                         color: unidad === u ? AZUL : GRIS, fontWeight: unidad === u ? 500 : 400 }}>{t}</button>
+            ))}
+          </div>
+          <input inputMode="decimal" value={gramaje} placeholder={unidad === 'pl' ? 'Por ejemplo 200 (PLs en un gramo)' : 'Por ejemplo 0.17'}
+                 onChange={e => setGramaje(e.target.value)} style={entrada} />
+          {gramos != null && (
+            <div style={{ fontSize: '12px', color: GRIS, marginTop: '5px' }}>
+              {unidad === 'pl'
+                ? <>Cada larva pesa unos {Number(gramos.toFixed(5)).toLocaleString('es-EC')} g</>
+                : <>Son unas {redondea(1 / gramos).toLocaleString('es-EC')} larvas por gramo</>}
+            </div>
+          )}
         </Campo>
         <Campo label="Observación">
           <input value={obs} placeholder="Opcional" onChange={e => setObs(e.target.value)} style={entrada} />
@@ -150,7 +187,7 @@ export function LarvaAgregada({ cicloId, version, puede, onEditar, onDeshacer })
         <div key={f.id} style={{ fontSize: '13px', color: NAVY }}>
           <span style={{ color: '#0F6E56', fontWeight: 500 }}>Larva agregada</span> el <b style={{ fontWeight: 500 }}>{cortita(f.fecha)}</b> · {miles(Number(f.cantidad))} animales
           {f.laboratorio?.nombre && <span style={{ color: GRIS }}> · {f.laboratorio.nombre}</span>}
-          {Number(f.gramaje) > 0 && <span style={{ color: GRIS }}> · {Number(f.gramaje)} g</span>}
+          {Number(f.gramaje) > 0 && <span style={{ color: GRIS }}> · {textoTamano(f.gramaje)}</span>}
           {f.observacion && <span style={{ color: GRIS }}> · {f.observacion}</span>}
           {puede && <button onClick={() => onEditar(f)} style={link(AZUL)}>Editar</button>}
           {puede && <button onClick={() => onDeshacer(f)} style={link(ROJO)}>Deshacer</button>}
