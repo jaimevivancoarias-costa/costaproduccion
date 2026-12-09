@@ -1142,6 +1142,9 @@ export default function Estimacion({ finca, esJefe, nombre }) {
 
         {/* KPIs */}
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '11px', marginBottom: '14px' }}>
+          {/* Mismos datos de siembra que el Resumen de producción (fn_cc_piscinas). */}
+          <Kpi k="Densidad inicial" v={Number(cc?.densidad_ini) ? miles(Number(cc.densidad_ini)) : '—'} u={Number(cc?.densidad_ini) ? '/ha' : ''} nota={Number(cc?.densidad_ini) ? `${num1(Number(cc.densidad_ini) / 10000)} por m²` : null} />
+          <Kpi k="Total sembrado" v={Number(cc?.animales_entrada) ? miles(Number(cc.animales_entrada)) : '—'} nota={Number(cc?.animales_entrada) ? 'animales que entraron a la piscina' : null} />
           <Kpi k="Gramaje hoy" v={num1(fila.gramaje)} u="g" />
           <Kpi k="Días de cultivo" v={String(fila.dias)} />
           <Kpi k="Días restantes" v={ccEval && ccDias == null && ccProy.length ? '70+' : num1(diasRest)} color={AZUL} nota={ccEval && ccDias == null && ccProy.length ? `no llega a ${num1(meta)} g en 10 semanas` : `llegaría en el día ${num1(diaLlega)}`} />
