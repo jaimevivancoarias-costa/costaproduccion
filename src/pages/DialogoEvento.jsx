@@ -95,6 +95,47 @@ export async function guardarEvento({ tipo, fincaId, ciclo, piscina, datos }) {
   if (error) throw error
 }
 
+// Corregir NO es deshacer y volver a registrar: la base cambia los datos en su
+// sitio, en una sola operación, sin borrar alimento, insumos ni muestreos. Si
+// al cambiar de piscina hay registros que mover, primero devuelve cuántos son
+// y solo los mueve cuando la persona confirma. Devuelve false si canceló.
+async function corregir(funcion, args) {
+  const llamar = confirmado => supabase.schema('produccion').rpc(funcion, { ...args, p_confirmar: confirmado })
+  let { data, error } = await llamar(false)
+  if (error) throw error
+  if (data?.confirmar) {
+    if (!window.confirm(textoMover(data))) return false
+    ;({ error } = await llamar(true))
+    if (error) throw error
+  }
+  return true
+}
+
+export function textoMover({ de, a, registros: r }) {
+  const hay = [
+    Number(r.alimento) > 0 && `• Balanceado: ${r.alimento} registro(s), ${Number(r.libras).toLocaleString('es-EC')} lb`,
+    Number(r.insumos) > 0 && `• Insumos: ${r.insumos} registro(s)`,
+    Number(r.muestreos) > 0 && `• Muestreos de gramaje: ${r.muestreos}`,
+  ].filter(Boolean)
+  return `En ${de} ya hay registrado:\n\n${hay.join('\n')}\n\nTodo eso se pasará a ${a}, con las mismas fechas, cantidades y precios.\n\n¿Confirmas el cambio de ${de} a ${a}?`
+}
+
+export function corregirTransferencia(eventoId, datos) {
+  const { fecha, gramaje, libras, destinos, observacion, cerrarOrigen } = datos
+  return corregir('fn_corregir_transferencia', {
+    p_evento: eventoId, p_fecha: fecha, p_libras: num(libras) > 0 ? num(libras) : null,
+    p_gramaje: gramaje > 0 ? gramaje : null, p_observacion: observacion || null,
+    p_destinos: (destinos || []).map(d => ({ piscina_id: d.piscinaId, porcentaje: d.porcentaje ?? null, cantidad: d.cantidad ?? null })),
+    p_cerrar_origen: cerrarOrigen !== false,
+  })
+}
+
+export function corregirSiembra({ cicloId, fecha, larva, gramaje, piscinaId }) {
+  return corregir('fn_corregir_siembra', {
+    p_ciclo: cicloId, p_fecha: fecha, p_larva: larva, p_gramaje: gramaje, p_piscina: piscinaId,
+  })
+}
+
 // Cuenta el consumo REAL posterior a una fecha, para uno o varios ciclos.
 // Es la regla que decide si se puede deshacer: la preparación de antes y
 // las marcas "Sin alimentación" NO son consumo real y no deben bloquear;
