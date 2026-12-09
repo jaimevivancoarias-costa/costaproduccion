@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useRef, useCallback, Fragment } from 'rea
 import { supabase } from '../lib/supabase'
 import { confirmarAntesDeConteo } from '../lib/avisoConteo'
 import DialogoEvento, { TIPOS, guardarEvento, eliminarEvento, mensajeError, corregirTransferencia, corregirSiembra } from './DialogoEvento'
+import DialogoLarva, { LarvaAgregada, agregarLarva, corregirLarva, quitarLarva } from './DialogoLarva'
 import CampoNumero from '../components/CampoNumero'
 import {
   LIBRAS_POR_SACO, hoyISO, lunesDe, sumarDias, semanaDe, corta, cortita,
@@ -73,6 +74,7 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
   const [validaciones, setValidaciones] = useState(null)
   const [eventos, setEventos] = useState({})     // clave piscinaId -> evento de la semana
   const [laboratorios, setLaboratorios] = useState([])
+  const [larvaVersion, setLarvaVersion] = useState(0)   // para releer la larva agregada
   const [dialogo, setDialogo] = useState(null)   // { tipo, fila }
   const [verSacos, setVerSacos] = useState(false)   // mostrar los sacos debajo de las libras en la cuadrícula (por defecto ocultos)
   const [diaResumen, setDiaResumen] = useState(null) // null = toda la semana; si no, una fecha (filtro del consumo)
@@ -413,6 +415,41 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
       if (!ok) return
     }
     setDialogo({ tipo, fila })
+  }
+
+  // Larva comprada que entra a una piscina que ya tiene camarón.
+  async function registrarLarva(datos) {
+    const editando = dialogo.editando
+    try {
+      if (editando) await corregirLarva(editando, datos)
+      else await agregarLarva({ cicloId: dialogo.fila.cicloId, ...datos })
+    } catch (err) {
+      setAviso({ tipo: 'error', texto: 'No se pudo guardar. ' + mensajeError(err) }); return
+    }
+    setDialogo(null)
+    setAviso({ tipo: 'ok', texto: editando ? 'Larva actualizada' : 'Larva agregada' })
+    setLarvaVersion(v => v + 1)
+    await cargar(true)
+  }
+
+  async function editarLarva(fila, f) {
+    if (sucio) { const ok = await guardar(false); if (!ok) return }
+    setDialogo({ tipo: 'larva', fila, editando: f.id,
+      inicial: { fecha: f.fecha, cantidad: Number(f.cantidad), laboratorioId: f.laboratorio_id || '',
+                 gramaje: f.gramaje != null ? Number(f.gramaje) : null, observacion: f.observacion || '' } })
+  }
+
+  async function deshacerLarva(fila, f) {
+    if (!window.confirm(`¿Deshacer la larva agregada a ${fila.nombre} el ${cortita(f.fecha)} (${Number(f.cantidad).toLocaleString('es-EC')} animales)? El total sembrado baja esa cantidad.`)) return
+    try {
+      if (sucio) { const ok = await guardar(false); if (!ok) return }
+      await quitarLarva(f.id)
+      setAviso({ tipo: 'ok', texto: 'Larva deshecha' })
+      setLarvaVersion(v => v + 1)
+      await cargar(true)
+    } catch (err) {
+      setAviso({ tipo: 'error', texto: 'No se pudo deshacer. ' + mensajeError(err) })
+    }
   }
 
   // Deshacer un evento ya registrado, para corregir una equivocacion.
@@ -1294,6 +1331,11 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
                         </div>
                       </div>
                       {p.cicloId && <TransferenciaInfo cicloId={p.cicloId} esPrecria={p.tipo === 'precria'} />}
+                      {p.cicloId && (
+                        <LarvaAgregada cicloId={p.cicloId} version={larvaVersion}
+                          puede={!soloLectura && modo === 'registrar'}
+                          onEditar={f => editarLarva(p, f)} onDeshacer={f => deshacerLarva(p, f)} />
+                      )}
                       {editSiembra === p.piscinaId && (
                         <div style={{ marginTop: '10px' }}>
                           <EditorSiembra p={p} onGuardar={guardarSiembra} onCancelar={() => setEditSiembra(null)}
@@ -1429,7 +1471,12 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
             </div>
           )}
 
-          {dialogo && (
+          {dialogo?.tipo === 'larva' && (
+            <DialogoLarva fila={dialogo.fila} inicial={dialogo.inicial} laboratorios={laboratorios}
+              onCancelar={() => setDialogo(null)} onGuardar={registrarLarva} />
+          )}
+
+          {dialogo && dialogo.tipo !== 'larva' && (
             <DialogoEvento
               tipo={dialogo.tipo}
               ciclo={dialogo.fila}
@@ -1810,7 +1857,7 @@ function Estado({ fila, eventos, alimHasta, puede, onElegir, onDeshacer, onEdita
 
   const opciones = vacia
     ? [['siembra', 'Sembrar']]
-    : [['raleo', 'Raleo'], ['transferencia', 'Transferencia'], ['cosecha', 'Cosecha']]
+    : [['raleo', 'Raleo'], ['transferencia', 'Transferencia'], ['larva', 'Agregar larva'], ['cosecha', 'Cosecha']]
 
   return (
     <div>
