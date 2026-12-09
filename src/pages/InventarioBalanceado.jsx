@@ -99,6 +99,14 @@ export default function InventarioBalanceado({ finca, esJefe, esJefeGlobal, abri
   }, [aplicando, cargando])
 
   const [contando, setContando] = useState(false)
+  // "Revisar bodega" (solo jefe): la misma pantalla de conteo, pero NO guarda nada
+  // ni deja historial; solo sirve para ver la diferencia e imprimir la hoja.
+  const [soloRevisar, setSoloRevisar] = useState(false)
+  // Al salir de la revisión por cualquier lado, se borra lo anotado para que no
+  // aparezca precargado en un conteo real.
+  useEffect(() => {
+    if (!contando && soloRevisar) { setSoloRevisar(false); setContado({}); setSueltas({}); setObs('') }
+  }, [contando, soloRevisar])
   const [editToma, setEditToma] = useState(null)
   const [fecha, setFecha] = useState(hoyISO())
   const [obs, setObs] = useState('')
@@ -676,6 +684,44 @@ export default function InventarioBalanceado({ finca, esJefe, esJefeGlobal, abri
              diferencia: habiaContado === null ? null : Math.round((habiaContado - habiaSistema) * 100) / 100 }
   }), [saldos, precios, contado, contadoExacto, sueltas, lps, consumoDia, consDiaRef, contoDespues, saldoFecha, editToma, sistemaEdit, fecha])
   const llenadas = filas.filter(f => f.contado !== null).length
+
+  // Hoja de revisión (modo "Revisar bodega"): lo de la pantalla, sin guardar nada.
+  // Lo que no se llenó sale en blanco para anotarlo a mano.
+  function imprimirRevision() {
+    const lista = [...filas].sort((a, b) => {
+      const ia = Number(a.esperado) > 0.0001 ? 0 : 1, ib = Number(b.esperado) > 0.0001 ? 0 : 1
+      return ia !== ib ? ia - ib : String(a.producto).localeCompare(String(b.producto), 'es')
+    })
+    const hayCons = lista.some(f => f.cons > 0.0001)
+    const nCont = lista.filter(f => f.contado !== null).length
+    const ok = reporteBodegaPDF({
+      titulo: 'Revisión de bodega — Balanceado', finca: finca.nombre, categoria: 'Balanceado',
+      subtitulo: `Revisión del ${corta(fecha)} · no se guardó`,
+      pie: '<b>Solo para revisar:</b> esta hoja no se guardó ni modificó el inventario. &nbsp; Sistema = lo que debía haber. &nbsp; Contó = lo anotado en la revisión (en blanco = no revisado). &nbsp; Diferencia = Contó − Sistema.',
+      meta: [
+        { k: 'Fecha', v: corta(fecha) },
+        { k: 'Revisó', v: obs || '—' },
+        { k: 'Revisados', v: `${nCont} de ${lista.length}` },
+        { k: 'Impreso', v: corta(hoyISO()) },
+      ],
+      columnas: [
+        { titulo: 'Balanceado', campo: 'nombre' },
+        { titulo: 'Sistema', der: true, campo: 'sistema', sub: 'sistemaLb' },
+        { titulo: 'Contó', der: true, campo: 'conto', sub: 'contoLb' },
+        ...(hayCons ? [{ titulo: 'Consumo del día', der: true, campo: 'consDia' }] : []),
+        { titulo: 'Diferencia', der: true, campo: 'dif', sub: 'difLb' },
+      ],
+      filas: lista.map(f => ({
+        nombre: f.producto,
+        sistema: cantC(f.esperado), sistemaLb: lbTxt(f.esperado),
+        conto: f.contado === null ? '' : cantC(f.contado), contoLb: f.contado === null ? '' : lbTxt(f.contado),
+        consDia: f.cons > 0.0001 ? limpio(f.cons) : '—',
+        dif: f.diferencia === null ? '' : Math.abs(f.diferencia) < 0.001 ? 'Cuadra' : (f.diferencia < 0 ? 'Faltan ' : 'Sobran ') + cantC(Math.abs(f.diferencia)),
+        difLb: f.diferencia === null || Math.abs(f.diferencia) < 0.001 ? '' : lbTxt(f.diferencia),
+      })),
+    })
+    if (!ok) setAviso({ tipo: 'error', texto: 'El navegador bloqueó la ventana. Permite las ventanas emergentes para imprimir.' })
+  }
   // Editar un inventario inicial: se muestra como la carga inicial (solo las
   // cantidades, sin Sistema ni Diferencia), porque el inicial ES el punto de partida.
   const editaInicial = !!(editToma && editToma.es_inicial)
@@ -933,7 +979,7 @@ export default function InventarioBalanceado({ finca, esJefe, esJefeGlobal, abri
     setConsumoDia(cd); setSistemaEdit(sis)
     setContado(mapa); setContadoExacto(mapaExacto); setSueltas({}); setMotivoDesc(md); setMotivoOtro(mo)
     setFecha(t.fecha); setObs(t.observacion || ''); setContoDespues(despues)
-    setEditToma(t); setContando(true); setAviso(null)
+    setEditToma(t); setSoloRevisar(false); setContando(true); setAviso(null)
   }
 
   async function corregirDecision(t, nuevoDespues) {
@@ -960,6 +1006,7 @@ export default function InventarioBalanceado({ finca, esJefe, esJefeGlobal, abri
   }
 
   async function guardarToma() {
+    if (soloRevisar) return  // modo revisión: nunca guarda
     if (!llenadas) { setAviso({ tipo: 'error', texto: 'No has contado ningún producto.' }); return }
     const desc = filas.filter(f => f.diferencia !== null && Math.abs(f.diferencia) > 0.001)
     const txt = editToma
@@ -1279,7 +1326,12 @@ export default function InventarioBalanceado({ finca, esJefe, esJefeGlobal, abri
           <div style={{ marginLeft: 'auto', display: 'flex', gap: '9px', alignItems: 'center' }}>
             {esJefe && <BotonDescargar cargando={cargando} onPDF={exportarPDF} onExcel={exportarExcel} />}
             {esJefe && <button onClick={() => setBajaOpen(true)} style={{ ...btn, color: ROJO, borderColor: '#e7cccb' }}>Dar de baja</button>}
-            <button onClick={() => { setContoDespues(false); setContando(true) }} style={{ ...btn, background: AZUL, color: 'white', borderColor: AZUL }}>
+            {esJefe && !primeraVez && (
+              <button onClick={() => { setContoDespues(false); setEditToma(null); setFecha(hoyISO()); setContado({}); setSueltas({}); setObs(''); setSoloRevisar(true); setContando(true); setAviso(null) }} style={btn}>
+                Revisar bodega
+              </button>
+            )}
+            <button onClick={() => { setContoDespues(false); setSoloRevisar(false); setContando(true) }} style={{ ...btn, background: AZUL, color: 'white', borderColor: AZUL }}>
               {primeraVez ? 'Cargar inventario inicial' : 'Contar la bodega'}
             </button>
           </div>
@@ -1303,6 +1355,11 @@ export default function InventarioBalanceado({ finca, esJefe, esJefeGlobal, abri
         <IngresosBalanceado finca={finca} esJefe={esJefe} onCambio={() => { cargar(); procesarRecosteos(cargar) }} onCorreccion={onCorreccion} />
       ) : contando ? (
         <Caja>
+          {soloRevisar && (
+            <div style={{ padding: '11px 16px', background: '#E6F1FB', color: AZUL, fontSize: '13px', borderBottom: '0.5px solid ' + BORDE }}>
+              <b style={{ fontWeight: 600 }}>Solo para revisar:</b> nada de esto se guarda ni queda en el historial. Llena lo que quieras e imprime.
+            </div>
+          )}
           {editToma && (
             <div style={{ padding: '11px 16px', background: '#E6F1FB', color: AZUL, fontSize: '13px', borderBottom: '0.5px solid ' + BORDE }}>
               Editando el conteo del {corta(editToma.fecha)}. Cambia las cantidades y guarda.
@@ -1310,12 +1367,12 @@ export default function InventarioBalanceado({ finca, esJefe, esJefeGlobal, abri
           )}
           <div style={{ padding: '15px 16px', borderBottom: '0.5px solid ' + BORDE, display: 'flex',
                         gap: '16px', alignItems: 'flex-end', flexWrap: 'wrap' }}>
-            <Campo label="Fecha del conteo">
+            <Campo label={soloRevisar ? 'Fecha' : 'Fecha del conteo'}>
               <input type="date" value={fecha} max={hoyISO()} onChange={e => setFecha(e.target.value)} style={inp} />
             </Campo>
             <div style={{ flex: 1, minWidth: '220px' }}>
               <Campo label="Observación">
-                <input value={obs} placeholder="Quién contó" onChange={e => setObs(e.target.value)} style={{ ...inp, width: '100%' }} />
+                <input value={obs} placeholder={soloRevisar ? 'Quién revisó' : 'Quién contó'} onChange={e => setObs(e.target.value)} style={{ ...inp, width: '100%' }} />
               </Campo>
             </div>
           </div>
@@ -1429,7 +1486,7 @@ export default function InventarioBalanceado({ finca, esJefe, esJefeGlobal, abri
                   ⓘ Contaste {limpio(f.diferencia)} de más, justo lo que llegó el {ddmm(postPorProd[f.producto_id].fecha)}. ¿Seguro que ya estaban el {ddmm(fecha)}?
                 </div>
               )}
-              {!modoIni && f.contado !== null && Math.abs(f.diferencia || 0) > 0.001 && (
+              {!modoIni && !soloRevisar && f.contado !== null && Math.abs(f.diferencia || 0) > 0.001 && (
                 <div style={{ gridColumn: '1 / -1', padding: '0 12px 11px', display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', borderBottom: '0.5px solid #f1f6f9', marginTop: '-2px' }}>
                   <span style={{ fontSize: '11px', color: GRIS }}>{f.diferencia < 0 ? '¿Por qué faltan?' : '¿Por qué sobran?'}</span>
                   <select value={motivoDesc[f.producto_id] || ''} onChange={e => setMotivoDesc(m => ({ ...m, [f.producto_id]: e.target.value }))} style={{ ...inp, width: '180px', padding: '5px 8px' }}>
@@ -1449,12 +1506,16 @@ export default function InventarioBalanceado({ finca, esJefe, esJefeGlobal, abri
           })()}
           <div style={{ padding: '13px 16px', borderTop: '0.5px solid ' + BORDE, background: '#fafcfd',
                         display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
-            <button onClick={() => { setContando(false); setContado({}); setContadoExacto({}); setSueltas({}); setMotivoDesc({}); setMotivoOtro({}); setEditToma(null); setContoDespues(false) }} style={btn}>Cancelar</button>
+            <button onClick={() => { setContando(false); setContado({}); setContadoExacto({}); setSueltas({}); setMotivoDesc({}); setMotivoOtro({}); setEditToma(null); setContoDespues(false); setSoloRevisar(false); setObs('') }} style={btn}>{soloRevisar ? 'Cerrar' : 'Cancelar'}</button>
+            {soloRevisar ? (
+              <button onClick={imprimirRevision} style={{ ...btn, background: AZUL, color: 'white', borderColor: AZUL }}>Imprimir</button>
+            ) : (
             <button onClick={guardarToma} disabled={guardando || !llenadas}
               style={{ ...btn, background: AZUL, color: 'white', borderColor: AZUL,
                        opacity: (guardando || !llenadas) ? 0.5 : 1 }}>
               {guardando ? 'Guardando...' : editToma ? 'Guardar cambios' : primeraVez ? 'Cargar inventario' : 'Guardar conteo'}
             </button>
+            )}
           </div>
         </Caja>
       ) : cargando && !saldos.length ? (

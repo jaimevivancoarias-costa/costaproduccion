@@ -484,6 +484,7 @@ export default function Diesel({ finca, esJefe, esJefeGlobal, soloLectura, onCam
 
   // --- Conteo de la bodega ---
   async function guardarConteo() {
+    if (conteo?.soloRevisar) return  // modo revisión: nunca guarda
     setGuardando(true); setAviso(null)
     const editId = conteo.editId || conteo.inicialId   // editar un conteo existente (inicial o normal)
     if (editId) {
@@ -520,6 +521,35 @@ export default function Diesel({ finca, esJefe, esJefeGlobal, soloLectura, onCam
     if (error) { setAviso({ tipo: 'error', texto: 'No se pudo borrar. ' + error.message }); return }
     setAviso({ tipo: 'ok', texto: 'Conteo borrado.' }); await refrescar()
   }
+  // Hoja de revisión ("Revisar bodega", solo jefe): lo de la pantalla, sin guardar
+  // nada. Lo que no se llenó sale en blanco para anotarlo a mano.
+  function imprimirRevision() {
+    const filas = tipos.map(t => {
+      const sist = Number(saldos.find(s => s.tipo_id === t.id)?.saldo || 0)
+      const v = conteo.valores[t.id]; const hay = v !== undefined && v !== ''
+      const dif = hay ? numDec(v) - sist : null
+      return { tipo: t.nombre, sistema: miles(sist), contado: hay ? miles(numDec(v)) : '',
+               diferencia: dif == null ? '' : Math.abs(dif) < 0.005 ? 'Cuadra' : (dif < 0 ? 'falta ' : 'sobra ') + miles(Math.abs(dif)) }
+    }).sort((a, b) => String(a.tipo).localeCompare(String(b.tipo), 'es'))
+    const ok = reporteBodegaPDF({
+      titulo: 'Revisión de bodega', finca: String(finca.nombre).toUpperCase(), categoria: 'Diesel',
+      subtitulo: `Revisión del ${corta(conteo.fecha)} · no se guardó · diesel (galones)`,
+      pie: '<b>Solo para revisar:</b> esta hoja no se guardó ni modificó el inventario. Sistema = lo que dice el sistema. Contó = lo anotado en la revisión (en blanco = no revisado).',
+      meta: [
+        { k: 'Fecha', v: corta(conteo.fecha) },
+        { k: 'Impreso', v: corta(hoyISO()) },
+      ],
+      columnas: [
+        { titulo: 'Diesel', campo: 'tipo' },
+        { titulo: 'Sistema', campo: 'sistema', der: true },
+        { titulo: 'Contó', campo: 'contado', der: true },
+        { titulo: 'Diferencia', campo: 'diferencia', der: true },
+      ],
+      filas,
+    })
+    if (!ok) setAviso({ tipo: 'error', texto: 'El navegador bloqueó la ventana. Permite las ventanas emergentes para imprimir.' })
+  }
+
   // Imprimir el acta del conteo: por tipo, sistema · contó · diferencia.
   function imprimirCorte(c) {
     const filas = c.lineas.map(l => ({
@@ -1193,6 +1223,11 @@ export default function Diesel({ finca, esJefe, esJefeGlobal, soloLectura, onCam
           <span style={{ marginLeft: 'auto', display: 'flex', gap: '8px', alignItems: 'center' }}>
             {esJefe && <BotonDescargar conRango={false} desde={desde} hasta={hasta} setDesde={() => {}} setHasta={() => {}} onPDF={exportarPDF} onExcel={exportarExcel} />}
             {esJefe && <button onClick={() => setBajaOpen(true)} style={{ background: 'white', color: ROJO, border: '0.5px solid #e7cccb', borderRadius: '9px', padding: '8px 15px', fontFamily: 'inherit', fontSize: '13px', fontWeight: 500, cursor: 'pointer' }}>Dar de baja</button>}
+            {esJefe && !soloLectura && !conteo && !primeraVez && (
+              <button onClick={() => { setAviso(null); setConteo({ fecha: hoyISO(), valores: {}, soloRevisar: true }) }} style={{ background: 'white', color: NAVY, border: '0.5px solid ' + BORDE, borderRadius: '9px', padding: '8px 15px', fontFamily: 'inherit', fontSize: '13px', fontWeight: 500, cursor: 'pointer' }}>
+                Revisar bodega
+              </button>
+            )}
             {!soloLectura && !conteo && (
               <button onClick={() => setConteo({ fecha: hoyISO(), valores: {} })} style={{ background: AZUL, color: 'white', border: '0.5px solid ' + AZUL, borderRadius: '9px', padding: '8px 15px', fontFamily: 'inherit', fontSize: '13px', fontWeight: 500, cursor: 'pointer' }}>
                 {primeraVez ? 'Cargar inventario inicial' : 'Contar la bodega'}
@@ -1210,9 +1245,14 @@ export default function Diesel({ finca, esJefe, esJefeGlobal, soloLectura, onCam
 
         {conteo && (
           <Caja estilo={{ marginBottom: '14px' }}>
+            {conteo.soloRevisar && (
+              <div style={{ padding: '11px 16px', background: '#E6F1FB', color: AZUL, fontSize: '13px', borderBottom: '0.5px solid ' + BORDE }}>
+                <b style={{ fontWeight: 600 }}>Solo para revisar:</b> nada de esto se guarda ni queda en el historial. Llena lo que quieras e imprime.
+              </div>
+            )}
             <div style={{ padding: '14px 16px' }}>
               <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '12px' }}>
-                <span style={{ fontSize: '14px', fontWeight: 500 }}>{conteo.editId ? (conteo.esInicial ? 'Editar inventario inicial' : 'Editar conteo') : primeraVez ? 'Inventario inicial de diesel' : 'Contar la bodega'}</span>
+                <span style={{ fontSize: '14px', fontWeight: 500 }}>{conteo.soloRevisar ? 'Revisar bodega' : conteo.editId ? (conteo.esInicial ? 'Editar inventario inicial' : 'Editar conteo') : primeraVez ? 'Inventario inicial de diesel' : 'Contar la bodega'}</span>
                 <span style={{ fontSize: '12px', color: GRIS }}>Fecha</span>
                 <input type="date" value={conteo.fecha} max={hoyISO()} onChange={e => setConteo(c => ({ ...c, fecha: e.target.value }))} style={inp} />
               </div>
@@ -1232,10 +1272,14 @@ export default function Diesel({ finca, esJefe, esJefeGlobal, soloLectura, onCam
                 )
               })}
               <div style={{ display: 'flex', gap: '9px', marginTop: '12px' }}>
+                {conteo.soloRevisar ? (
+                <button onClick={imprimirRevision} style={{ background: AZUL, color: 'white', border: '0.5px solid ' + AZUL, borderRadius: '9px', padding: '9px 15px', fontFamily: 'inherit', fontSize: '13px', fontWeight: 500, cursor: 'pointer' }}>Imprimir</button>
+                ) : (
                 <button onClick={guardarConteo} disabled={guardando} style={{ background: AZUL, color: 'white', border: '0.5px solid ' + AZUL, borderRadius: '9px', padding: '9px 15px', fontFamily: 'inherit', fontSize: '13px', fontWeight: 500, cursor: guardando ? 'default' : 'pointer', opacity: guardando ? 0.6 : 1 }}>
                   {guardando ? 'Guardando...' : conteo.editId ? 'Guardar cambios' : primeraVez ? 'Cargar inventario' : 'Guardar conteo'}
                 </button>
-                <button onClick={() => setConteo(null)} style={{ background: 'white', color: NAVY, border: '0.5px solid ' + BORDE, borderRadius: '9px', padding: '9px 15px', fontFamily: 'inherit', fontSize: '13px', cursor: 'pointer' }}>Cancelar</button>
+                )}
+                <button onClick={() => setConteo(null)} style={{ background: 'white', color: NAVY, border: '0.5px solid ' + BORDE, borderRadius: '9px', padding: '9px 15px', fontFamily: 'inherit', fontSize: '13px', cursor: 'pointer' }}>{conteo.soloRevisar ? 'Cerrar' : 'Cancelar'}</button>
               </div>
             </div>
           </Caja>
