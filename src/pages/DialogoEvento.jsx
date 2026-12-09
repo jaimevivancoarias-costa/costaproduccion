@@ -362,7 +362,7 @@ export default function DialogoEvento({ tipo, ciclo, piscina, inicial, laborator
   const gramajeOk = numDec(gramaje) > 0
   const listo = fecha && (
     tipo === 'transferencia'
-      ? (transfOk && gramajeOk && !sobrevMuyBaja && !enMiles && num(libras) > 0)
+      ? (transfOk && gramajeOk && !sobrevMuyBaja && !enMiles)
       : tipo === 'siembra' && esPrecria ? gramajeOk
       : true
   )
@@ -500,8 +500,8 @@ export default function DialogoEvento({ tipo, ciclo, piscina, inicial, laborator
                 <input inputMode="decimal" value={gramaje} placeholder="Obligatorio"
                        onChange={e => setGramaje(e.target.value)} style={entrada} />
               </Campo>
-              <Campo label="Libras transferidas *">
-                <input inputMode="numeric" value={libras} placeholder="Obligatorio"
+              <Campo label="Libras transferidas">
+                <input inputMode="numeric" value={libras} placeholder="Opcional"
                        onChange={e => setLibras(e.target.value)} style={entrada} />
               </Campo>
               <Campo label="Observación">
