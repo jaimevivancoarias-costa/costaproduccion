@@ -793,7 +793,11 @@ export default function InventarioBalanceado({ finca, esJefe, esJefeGlobal, abri
       const costosRep = [...new Set(lts.filter(L => L.costo != null).map(L => Number(L.costo).toFixed(6)))].map(Number).sort((a, b) => a - b)
       const hayLoteSP = lts.some(L => L.costo == null)
       let precioCol
-      if (costosRep.length === 0) precioCol = (teorico > 0.0001 && valor > 0) ? dineroExacto(valor / teorico) : (precio ? dineroExacto(precio) : '—')
+      // Sin lotes: el Valor viene redondeado al centavo (0,5 × $57,81 = $28,91), así que
+      // valor ÷ saldo da $57,82. Si el precio del ítem explica el Valor, se muestra ese.
+      if (costosRep.length === 0) precioCol = (teorico > 0.0001 && valor > 0)
+        ? dineroExacto(precio && Math.abs(precio * teorico - valor) <= 0.0051 ? precio : valor / teorico)
+        : (precio ? dineroExacto(precio) : '—')
       else precioCol = costosRep.map(c => dineroExacto(c)).join(' · ') + (hayLoteSP ? ' · s/p' : '')
       const contadoInfo = (!iniEsConteo && cq?.fecha) ? corta(cq.fecha) + (cq.autor ? ' · ' + cq.autor : '') + (cq.esInicial ? ' (inicial)' : '') : ''
       const cd = cq && cq.consDia != null && cq.consDia > 0.0001 ? cq.consDia : null
