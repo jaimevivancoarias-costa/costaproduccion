@@ -1446,7 +1446,7 @@ export default function InventarioBalanceado({ finca, esJefe, esJefeGlobal, abri
               </>) : (<>
                 {/* Sistema / Había antes (recalculado a la fecha del conteo) */}
                 <Cel centro gris>
-                  <><span style={{ fontWeight: 600 }}>{limpio(f.esperado)}</span><div style={{ fontSize: '10px', color: '#aab8c6' }}>Sacos</div></>
+                  <><span style={{ fontWeight: 600 }}>{limpio(f.esperado)}</span><div style={{ fontSize: '10px', color: '#aab8c6' }}>Sacos</div><div style={{ fontSize: '10px', color: GRIS }}>= {lbTxt(f.esperado)}</div></>
                 </Cel>
                 {/* Contó */}
                 <div style={{ padding: '5px 10px' }}>
@@ -1472,12 +1472,13 @@ export default function InventarioBalanceado({ finca, esJefe, esJefeGlobal, abri
                 {/* Diferencia (Contó − Sistema recalculado) */}
                 <Cel centro color={f.diferencia === null ? '#c3d0db' : f.diferencia < 0 ? ROJO : f.diferencia > 0 ? AMBAR : VERDE}>
                   {f.diferencia === null ? '—' : Math.abs(f.diferencia) < 0.001 ? 'Cuadra' : (f.diferencia < 0 ? 'Faltan ' : 'Sobran ') + limpio(Math.abs(f.diferencia))}
+                  {f.diferencia !== null && Math.abs(f.diferencia) >= 0.001 && <div style={{ fontSize: '10px', color: GRIS, fontWeight: 400 }}>= {lbTxt(f.diferencia)}</div>}
                 </Cel>
                 {/* Queda (si no has contado, el esperado = Sistema − Consumo) */}
                 <Cel centro fuerte color={NAVY}>
                   {f.contado !== null
-                    ? <><span style={{ fontWeight: 700 }}>{limpio(f.saldoFinal)}</span><div style={{ fontSize: '10px', color: GRIS }}>Sacos</div></>
-                    : <><span style={{ fontWeight: 600, color: GRIS }}>{limpio(Number(f.saldo))}</span><div style={{ fontSize: '10px', color: '#aab8c6' }}>Sacos</div></>}
+                    ? <><span style={{ fontWeight: 700 }}>{limpio(f.saldoFinal)}</span><div style={{ fontSize: '10px', color: GRIS }}>Sacos</div><div style={{ fontSize: '10px', color: GRIS, fontWeight: 400 }}>= {lbTxt(f.saldoFinal)}</div></>
+                    : <><span style={{ fontWeight: 600, color: GRIS }}>{limpio(Number(f.saldo))}</span><div style={{ fontSize: '10px', color: '#aab8c6' }}>Sacos</div><div style={{ fontSize: '10px', color: '#aab8c6', fontWeight: 400 }}>= {lbTxt(f.saldo)}</div></>}
                 </Cel>
               </>)}
               {!modoIni && f.contado !== null && postPorProd[f.producto_id] && f.diferencia > 0.001
