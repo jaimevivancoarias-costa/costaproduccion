@@ -322,6 +322,12 @@ export default function Estimacion({ finca, esJefe, nombre }) {
     const gEntDe = {}; (entr || []).forEach(t => { if (Number(t.evento?.gramaje) > 0) gEntDe[t.ciclo_destino_id] = Number(t.evento.gramaje) })
     const teoDe = {}; (gtq || []).forEach(t => { (teoDe[t.ciclo_id] ||= []).push({ fecha: t.fecha, g: Number(t.peso_teorico) }) })
     const muDe = {}; (mu || []).forEach(m => { (muDe[m.ciclo_id] ||= []).push({ fecha: m.fecha, peso: Number(m.peso_gramos) }) })
+    // El peso es siempre el del domingo. Una piscina recién entrada que aún no
+    // tiene domingo usa lo que haya, para no desaparecer de la lista.
+    for (const id in muDe) {
+      const dom = muDe[id].filter(m => new Date(m.fecha + 'T12:00:00').getDay() === 0 && m.peso > 0)
+      if (dom.length) muDe[id] = dom
+    }
     const alDe = {}; (al || []).forEach(r => { if (!r.sin_alimentacion) (alDe[r.ciclo_id] ||= []).push({ fecha: r.fecha, lb: Number(r.libras) || 0 }) })
     const alRawDe = {}; (al || []).forEach(r => { (alRawDe[r.ciclo_id] ||= []).push({ fecha: r.fecha, lb: Number(r.libras) || 0, ayuno: !!r.sin_alimentacion, precio: Number(r.precio_saco) || 0 }) })
     const bvDe = {}; (bv || []).forEach(r => { if (!bvDe[r.ciclo_id]) bvDe[r.ciclo_id] = { fuente: r.fuente, valor_lb: Number(r.valor_lb), fecha_ref: r.fecha_ref, validada_en: r.validada_en, validada_por: r.validada_por } })

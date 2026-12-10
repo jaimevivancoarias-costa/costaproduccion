@@ -52,9 +52,21 @@ export const sumaPorCiclo = rows => (rows || []).reduce((m, r) => {
   return m
 }, {})
 
+// Último peso de miércoles de cada ciclo (en su piscina actual).
+export function miercolesPorCiclo(muestreos, piscinas) {
+  const donde = Object.fromEntries((piscinas || []).map(p => [p.ciclo_id, p.piscina_id]))
+  const out = {}
+  for (const m of muestreos || []) {
+    if (new Date(m.fecha + 'T12:00:00').getDay() !== 3 || !(Number(m.peso_gramos) > 0)) continue
+    if (donde[m.ciclo_id] !== m.piscina_id) continue
+    if (!out[m.ciclo_id] || m.fecha > out[m.ciclo_id].fecha) out[m.ciclo_id] = { fecha: m.fecha, peso: Number(m.peso_gramos) }
+  }
+  return out
+}
+
 // ── Fila por piscina ─────────────────────────────────────────────────────────
 // Todo lo que pide la tabla: crecimiento, alimento, biomasa, FCA, densidad, tolvas.
-export function filaPiscina({ p, d, x, pl }) {
+export function filaPiscina({ p, d, x, pl, mie }) {
   const ha = Number(p.hectareas) || 0
   // Biomasa = la misma de Estimación (al día del muestreo); la plata usa la llevada a hoy.
   const bio = pl?.bioEst || pl?.bio || null
@@ -76,6 +88,10 @@ export function filaPiscina({ p, d, x, pl }) {
   // FCA a 100/90/80% de la biomasa.
   const fcaA = pct => bio ? alim / (bio * pct + raleo) : null
   return {
+    // El peso es el del domingo. El del miércoles va aparte, solo si es posterior.
+    fechaPeso: p.peso != null ? p.fecha_peso || null : null,
+    pesoMie: mie && (!p.fecha_peso || mie.fecha > p.fecha_peso) ? Number(mie.peso) : null,
+    fechaMie: mie && (!p.fecha_peso || mie.fecha > p.fecha_peso) ? mie.fecha : null,
     dias: p.dias, peso: p.peso != null ? Number(p.peso) : null, incSem: p.crec_sem != null ? Number(p.crec_sem) : null,
     teorico: p.teorico != null ? Number(p.teorico) : null, teoFecha: p.teorico_fecha || null, teoDif: p.teorico_dif != null ? Number(p.teorico_dif) : null,
     producto: x?.producto || null, cons7, consAcum: d ? alim : null, debe,

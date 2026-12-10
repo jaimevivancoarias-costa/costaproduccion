@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase'
 import { hoyISO, sumarDias, MESES } from '../lib/fechas'
 import { accionDe, resumenFinca, accionPrincipal, bandeja, fcaPorFinca, ACCIONES } from '../lib/centroControl'
 import { plataPiscina, precioOptsDe, frasePlata, DIAS_RIESGO } from '../lib/ccPlata'
-import { aplicarFiltros, filaPiscina, mesDe, sumaPorCiclo } from '../lib/ccResumen'
+import { aplicarFiltros, filaPiscina, miercolesPorCiclo, mesDe, sumaPorCiclo } from '../lib/ccResumen'
 import { traerTodo } from '../lib/traerTodo'
 import { NAVY, AZUL, GRIS, VERDE, AMBAR, ROJO, BORDE, num1, num2, pct0, signo, flecha, fcaTono, desTono, card, enlace, Pill, dinero } from '../components/ccUi'
 import Filtros, { FILTROS_VACIOS } from '../components/ccFiltros'
@@ -52,6 +52,7 @@ export default function CentroControl({ onAbrirFinca }) {
   const [alerta, setAlerta] = useState('atrasadas')
   const [abiertas, setAbiertas] = useState({})        // fincas desplegadas
   // Navegación interna: resumen → finca → piscina (se conserva al cambiar de pestaña).
+  const [mieDe, setMieDe] = useState({})
   const [vista, setVista] = useState({ finca: null, ciclo: null })
   // Recarga sin pantalla de carga cuando otra sección guarda algo que se ve aquí
   // (tolvas, meta, precios en Estimación): la pestaña queda abierta y si no, mostraba datos viejos.
@@ -66,7 +67,7 @@ export default function CentroControl({ onAbrirFinca }) {
     let vivo = true
     ;(async () => {
       const db = supabase.schema('produccion')
-      const [a, b, c, x, sem, pc, par, cq, mf] = await Promise.all([
+      const [a, b, c, x, sem, pc, par, cq, mf, mi] = await Promise.all([
         db.rpc('fn_cc_piscinas', { p_finca: null }),
         db.rpc('fn_cc_fca_cerrados', { p_finca: null, p_desde: sumarDias(hoyISO(), -180) }),
         db.rpc('fn_cc_plata', { p_finca: null }),
@@ -78,6 +79,9 @@ export default function CentroControl({ onAbrirFinca }) {
         db.from('parametro').select('clave, valor').in('clave', ['rend_entero', 'rend_cola', 'cv_talla']),
         db.from('cuadro_mes').select('finca_id, anio, mes, hadia_total, hadia_real'),
         db.from('meta_finca').select('finca_id, meta_g'),
+        // Pesos recientes, para la columna del miércoles.
+        traerTodo(() => db.from('muestreo').select('ciclo_id, piscina_id, fecha, peso_gramos')
+          .gte('fecha', sumarDias(hoyISO(), -10)).order('id')),
       ])
       if (!vivo) return
       if (a.error) { setError(a.error.message); setPisc([]); return }
@@ -85,6 +89,7 @@ export default function CentroControl({ onAbrirFinca }) {
       const metas = Object.fromEntries((mf.data || []).map(r => [r.finca_id, r.meta_g]))
       setPisc((a.data || []).map(p => ({ ...p, meta: metaFinca(p.finca_id, p.finca, metas) })))
       setCuadro(cq.data || [])
+      setMieDe(miercolesPorCiclo(mi.data, a.data))
       setCiclos(b.data || [])
       setPlataRaw(c.data || [])
       // Si esa lectura falla se muestra "—", no un número calculado de otra forma.
@@ -110,9 +115,9 @@ export default function CentroControl({ onAbrirFinca }) {
   // Fila resumen de Estimación por piscina.
   const filaDe = useMemo(() => {
     const out = {}
-    for (const p of (pisc || [])) out[p.ciclo_id] = filaPiscina({ p, d: dDe[p.ciclo_id], x: xDe[p.ciclo_id], pl: plata[p.ciclo_id] })
+    for (const p of (pisc || [])) out[p.ciclo_id] = filaPiscina({ p, d: dDe[p.ciclo_id], x: xDe[p.ciclo_id], pl: plata[p.ciclo_id], mie: mieDe[p.ciclo_id] })
     return out
-  }, [pisc, dDe, xDe, plata])
+  }, [pisc, dDe, xDe, plata, mieDe])
 
   // Opciones de los filtros (salen de los datos).
   const opciones = useMemo(() => {

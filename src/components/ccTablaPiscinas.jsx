@@ -11,14 +11,18 @@ import { NAVY, GRIS, VERDE, ROJO, BORDE, num0, num1, num2, signo, enlace, Pill }
 const k = n => n == null ? '—' : n >= 10000 ? Math.round(n / 1000) + 'k' : (Math.round(n / 100) / 10).toLocaleString('es-EC') + 'k'
 const vacio = <span style={{ color: '#c9d3dc' }}>—</span>
 const diaMes = iso => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
+// La fecha va en el encabezado; en la casilla solo cuando esa piscina tiene otra.
+const ultima = fechas => fechas.filter(Boolean).sort().pop() || null
+const otraFecha = (f, cab) => f && f !== cab ? <span style={{ fontSize: '10px', color: GRIS }}> {diaMes(f)}</span> : null
 const sacos = n => num1(n / PARAM.pesoSaco)   // mismo peso de saco que Estimación
 
 const COLS = [
   { id: 'densM2', txt: 'Cam/m²', grupo: 'Siembra', title: 'Camarones sembrados por m² al inicio del ciclo', v: f => f.densM2 >= 1 ? num1(f.densM2) : f.densM2 ? <span style={{ color: '#B7791F' }} title={`Densidad cargada: ${num0(f.densHa)}/ha — parece incompleta`}>Revisar</span> : vacio },
   { id: 'dias', txt: 'Días', grupo: 'Crecimiento', v: f => f.dias ?? vacio },
-  { id: 'peso', txt: 'Peso', grupo: 'Crecimiento', v: f => f.peso != null ? `${num1(f.peso)} g` : vacio },
+  { id: 'peso', txt: 'Peso', grupo: 'Crecimiento', title: 'Peso del muestreo del domingo', v: (f, cab) => f.peso != null ? <>{num1(f.peso)} g{otraFecha(f.fechaPeso, cab.peso)}</> : vacio },
   { id: 'incSem', txt: 'Inc/sem', grupo: 'Crecimiento', title: 'Gramos que subió en la última semana', v: f => f.incSem != null ? num1(f.incSem) : vacio },
-  { id: 'teorico', txt: 'Teórico', grupo: 'Crecimiento', title: 'Peso teórico del último domingo en que se escribió (la fecha va al lado)', v: f => f.teorico != null ? <>{num1(f.teorico)} g{f.teoFecha && <span style={{ fontSize: '10px', color: GRIS }}> {diaMes(f.teoFecha)}</span>}</> : vacio },
+  { id: 'teorico', txt: 'Teórico', grupo: 'Crecimiento', title: 'Peso teórico del domingo', v: (f, cab) => f.teorico != null ? <>{num1(f.teorico)} g{otraFecha(f.teoFecha, cab.peso)}</> : vacio },
+  { id: 'pesoMie', txt: 'Miércoles', grupo: 'Crecimiento', title: 'Peso del miércoles, en las fincas que lo ingresan', v: (f, cab) => f.pesoMie != null ? <>{num1(f.pesoMie)} g{otraFecha(f.fechaMie, cab.pesoMie)}</> : vacio },
   { id: 'teoDif', txt: 'Vs teórico', grupo: 'Crecimiento', title: 'Peso real − teórico del domingo', v: f => f.teoDif != null ? <span style={{ color: f.teoDif >= 0 ? VERDE : ROJO }}>{signo(f.teoDif)}</span> : vacio },
   { id: 'producto', txt: 'Tipo', grupo: 'Alimento', v: f => f.producto || vacio, izq: true },
   { id: 'lbHaDia', txt: 'Lb/ha/día', grupo: 'Alimento', title: 'Alimento de los 7 días hasta ayer ÷ hectáreas ÷ 7', v: f => f.lbHaDia != null ? num1(f.lbHaDia) : vacio },
@@ -109,6 +113,8 @@ export default function TablaPiscinas({ filas, conFinca = false, onEstimacion, o
     window.dispatchEvent(new CustomEvent('produccion-datos-cambiaron'))
   }
   const lista = ordenar(filas.map(r => ({ ...r, f: { ...r.f, debeMed: r.f.debe?.med ?? null, sacosDia: r.f.cons7 ?? null, finca: r.p.finca, piscina: r.p.piscina } })), orden.col, orden.asc)
+  const cab = { peso: ultima(filas.map(r => r.f.fechaPeso)), pesoMie: ultima(filas.map(r => r.f.fechaMie)) }
+  const bajoTitulo = { peso: cab.peso && `dom ${diaMes(cab.peso)}`, pesoMie: cab.pesoMie && `mié ${diaMes(cab.pesoMie)}` }
   const porCol = id => setOrden(o => ({ col: id, asc: o.col === id ? !o.asc : true }))
   const flechaOrden = id => orden.col === id ? (orden.asc ? ' ↑' : ' ↓') : ''
 
@@ -132,7 +138,7 @@ export default function TablaPiscinas({ filas, conFinca = false, onEstimacion, o
             {conFinca && <th onClick={() => porCol('finca')} style={{ ...th, textAlign: 'left', paddingLeft: '12px' }}>Finca{flechaOrden('finca')}</th>}
             <th onClick={() => porCol('piscina')} style={{ ...th, textAlign: 'left', paddingLeft: conFinca ? '8px' : '12px' }}>Piscina{flechaOrden('piscina')}</th>
             {COLS.map(c => (
-              <th key={c.id} title={c.title} onClick={() => porCol(c.id)} style={{ ...th, ...(primeraDe(c) ? sep : {}), textAlign: c.izq ? 'left' : 'center' }}>{c.txt}{flechaOrden(c.id)}</th>
+              <th key={c.id} title={c.title} onClick={() => porCol(c.id)} style={{ ...th, ...(primeraDe(c) ? sep : {}), textAlign: c.izq ? 'left' : 'center' }}>{c.txt}{flechaOrden(c.id)}{bajoTitulo[c.id] && <div style={{ fontSize: '10px', fontWeight: 400 }}>{bajoTitulo[c.id]}</div>}</th>
             ))}
           </tr>
         </thead>
@@ -152,7 +158,7 @@ export default function TablaPiscinas({ filas, conFinca = false, onEstimacion, o
                     <span style={{ display: 'inline-block', width: '7px', height: '7px', borderRadius: '50%', marginRight: '7px', background: ({ verde: '#1D9E75', amarillo: '#D99A2B', rojo: '#C94A48' })[p.estado] || '#a9b6c2' }} />
                     {p.piscina}
                   </td>
-                  {COLS.map(c => <td key={c.id} style={{ ...td, ...(primeraDe(c) ? sep : {}), textAlign: c.izq ? 'left' : 'center' }}>{c.id !== 'tolvas' ? c.v(f) : (
+                  {COLS.map(c => <td key={c.id} style={{ ...td, ...(primeraDe(c) ? sep : {}), textAlign: c.izq ? 'left' : 'center' }}>{c.id !== 'tolvas' ? c.v(f, cab) : (
                     <EditorTolvas real={real} txt={prueba[p.ciclo_id]} puedeGuardar={puedeGuardar(p.finca_id)} estado={estados[p.ciclo_id]}
                       onCambiar={v => { setPrueba(o => ({ ...o, [p.ciclo_id]: v })); setEstados(o => sin(o, p.ciclo_id)) }}
                       onGuardar={() => guardar(p)} onDeshacer={() => deshacer(p.ciclo_id)} />
