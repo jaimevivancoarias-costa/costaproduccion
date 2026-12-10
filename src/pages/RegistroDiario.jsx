@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef, useCallback, Fragment } from 'react'
+import { cargarLpsHist, lpsEn } from '../lib/lps'
 import { supabase } from '../lib/supabase'
 import { confirmarAntesDeConteo } from '../lib/avisoConteo'
 import DialogoEvento, { TIPOS, guardarEvento, eliminarEvento, mensajeError, corregirTransferencia, corregirSiembra } from './DialogoEvento'
@@ -78,7 +79,8 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
   const [dialogo, setDialogo] = useState(null)   // { tipo, fila }
   const [verSacos, setVerSacos] = useState(false)   // mostrar los sacos debajo de las libras en la cuadrícula (por defecto ocultos)
   const [diaResumen, setDiaResumen] = useState(null) // null = toda la semana; si no, una fecha (filtro del consumo)
-  const [lps, setLps] = useState(LIBRAS_POR_SACO)   // libras por saco de ESTA finca (Marexport 55.1156, resto 55)
+  const [lpsActual, setLps] = useState(LIBRAS_POR_SACO)   // libras por saco de ESTA finca (hoy 55 en todas)
+  const [lpsHist, setLpsHist] = useState([])               // por fecha: Marexport 55,1156 hasta oct-2026
   const [editSiembra, setEditSiembra] = useState(null)  // piscinaId en edicion de larva/gramaje
   const [abierta, setAbierta] = useState(null)          // piscinaId con detalle del ciclo abierto
   const [salidaPorCiclo, setSalidaPorCiclo] = useState({})  // ciclo_id -> { total, nombres[] } transferido a otras
@@ -386,8 +388,11 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
     let vivo = true
     supabase.schema('produccion').from('finca').select('libras_por_saco').eq('id', finca.id).maybeSingle()
       .then(({ data }) => { if (vivo) setLps(Number(data?.libras_por_saco) > 0 ? Number(data.libras_por_saco) : LIBRAS_POR_SACO) })
+    cargarLpsHist(finca.id).then(h => { if (vivo) setLpsHist(h) })
     return () => { vivo = false }
   }, [finca.id])
+  // Conversión de la semana que se está viendo (las semanas viejas de Marexport, 55,1156).
+  const lps = lpsEn(lpsHist, lpsActual, lunes)
 
   // Regla 3.2: solo el dia de hoy es editable en modo Registrar, y solo
   // si la semana no esta cerrada. El jefe puede tocar cualquier dia.

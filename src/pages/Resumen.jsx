@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
+import { lpsRango } from '../lib/lps'
 import { supabase } from '../lib/supabase'
 import { LIBRAS_POR_SACO, hoyISO, lunesDe, sumarDias, miles, dinero } from '../lib/fechas'
 
@@ -31,7 +32,8 @@ export default function Resumen({ fincas, onIrAFinca, esJefe }) {
   // esperaban en el rango: sirve para distinguir "nadie registró" de "0 real".
   const [diasReg, setDiasReg] = useState({})
   const [diasEsper, setDiasEsper] = useState(0)
-  const [factorFinca, setFactorFinca] = useState({})   // finca_id -> libras/saco (Marexport 55.1156, resto 55)
+  const [factorFinca, setFactorFinca] = useState({})   // finca_id -> libras/saco HOY (55)
+  const [lpsHist, setLpsHist] = useState({})           // finca_id -> conversión por fecha (Marexport 55,1156 hasta oct-2026)
 
   // Factor libras/saco por finca (una vez): las que tienen override lo usan.
   useEffect(() => {
@@ -40,6 +42,11 @@ export default function Resumen({ fincas, onIrAFinca, esJefe }) {
       if (!vivo) return
       const m = {}; (data || []).forEach(f => { if (Number(f.libras_por_saco) > 0) m[f.id] = Number(f.libras_por_saco) })
       setFactorFinca(m)
+    })
+    supabase.schema('produccion').from('finca_lps_historial').select('finca_id, hasta, lps').order('hasta').then(({ data }) => {
+      if (!vivo) return
+      const h = {}; (data || []).forEach(r => { (h[r.finca_id] = h[r.finca_id] || []).push({ hasta: r.hasta, lps: Number(r.lps) }) })
+      setLpsHist(h)
     })
     return () => { vivo = false }
   }, [])
@@ -76,10 +83,10 @@ export default function Resumen({ fincas, onIrAFinca, esJefe }) {
     .map(f => ({ ...f,
       costo_bal: Number(f.costo_bal), costo_ins: Number(f.costo_ins),
       total: Number(f.costo_bal) + Number(f.costo_ins),
-      sacos: Number(f.libras_bal) / (factorFinca[f.finca_id] || LIBRAS_POR_SACO),
+      sacos: Number(f.libras_bal) / (lpsRango(lpsHist[f.finca_id], factorFinca[f.finca_id], desde, hasta) || factorFinca[f.finca_id] || LIBRAS_POR_SACO),
       diasReg: diasReg[f.finca_id] || 0,
       sinLlenar: Math.max(0, diasEsper - (diasReg[f.finca_id] || 0)) })),
-    [filas, zonaFiltro, diasReg, diasEsper, factorFinca])
+    [filas, zonaFiltro, diasReg, diasEsper, factorFinca, lpsHist, desde, hasta])
 
   const tot = useMemo(() => vis.reduce((a, f) => ({
     bal: a.bal + f.costo_bal, ins: a.ins + f.costo_ins, ha: a.ha + Number(f.hectareas),

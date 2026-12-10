@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
+import { cargarLpsHist, lpsRango } from '../lib/lps'
 import { supabase } from '../lib/supabase'
 import { hoyISO, corta, miles, dinero, LIBRAS_POR_SACO, lunesDe, sumarDias } from '../lib/fechas'
 import { Seg } from '../components/controles'
@@ -43,7 +44,9 @@ export default function Reportes({ finca, fincas, esJefe, enfoqueInsumos }) {
   const [cosechas, setCosechas] = useState([])
   const [proceso, setProceso] = useState([])
   const [valor, setValor] = useState([])   // valorización de bodega
-  const [lps, setLps] = useState(LIBRAS_POR_SACO)      // libras por saco de ESTA finca (Marexport 55.1156, resto 55)
+  const [lps, setLps] = useState(LIBRAS_POR_SACO)      // libras por saco de ESTA finca HOY (55)
+  const [lpsHist, setLpsHist] = useState([])           // por fecha: Marexport 55,1156 hasta oct-2026
+  const [lpsMix, setLpsMix] = useState(null)           // rango que cruza el cambio: lb ÷ sacos reales
   const [valFinca, setValFinca] = useState(finca.id)   // finca del reporte de valorización ('todas' = todas)
   const [valFincas, setValFincas] = useState([])       // total por finca (gráfica, modo Todas)
   const [valTipo, setValTipo] = useState('insumo')     // 'insumo' | 'balanceado' | 'diesel'
@@ -102,7 +105,7 @@ export default function Reportes({ finca, fincas, esJefe, enfoqueInsumos }) {
     // congelado por alimentación se desfasa al cambiar un precio con fecha pasada.
     // Se recuesta cada producto con fn_reporte_consumo_lotes (singular, rápida) y
     // se escala el costo congelado al total FIFO, conservando el reparto por piscina.
-    let pSaco = {}
+    let pSaco = {}, mix = null
     if (!todasFincas && filas.length) {
       const prods = [...new Set(filas.filter(f => f.tipo === 'balanceado').map(f => f.item_id))]
       if (prods.length) {
@@ -118,12 +121,19 @@ export default function Reportes({ finca, fincas, esJefe, enfoqueInsumos }) {
           // $/saco FIFO ponderado real (Σprecio×sacos / Σsacos), no costo ÷ sacos
           // redondeados del encabezado (que inflaba el $/saco).
           pSaco = Object.fromEntries(res.filter(([, , s]) => s > 0.0001).map(([pid, c, s]) => [pid, c / s]))
+          const sacosLote = Object.fromEntries(res.map(([pid, , s]) => [pid, s]))
           const cong = {}, fedLib = {}
           filas.forEach(f => { if (f.tipo === 'balanceado') {
             cong[f.item_id] = (cong[f.item_id] || 0) + Number(f.costo)
             fedLib[f.item_id] = (fedLib[f.item_id] || 0) + Number(f.cantidad)
           } })
-          const lpsNow = todasFincas ? LIBRAS_POR_SACO : (lps || LIBRAS_POR_SACO)
+          // Conversión del rango; si cruza el cambio (Marexport oct→nov) se usan los
+          // sacos reales por fecha que ya trae fn_reporte_consumo_lotes.
+          const lpsNow = lpsRango(lpsHist, lps, desde, hasta)
+          if (!lpsNow) {
+            const lb = Object.values(fedLib).reduce((a, b) => a + b, 0), sc = Object.values(sacosLote).reduce((a, b) => a + b, 0)
+            mix = sc > 0.0001 ? lb / sc : null
+          }
           filas = filas.map(f => {
             if (f.tipo !== 'balanceado') return f
             const c = cong[f.item_id], ps = pSaco[f.item_id]
@@ -131,7 +141,7 @@ export default function Reportes({ finca, fincas, esJefe, enfoqueInsumos }) {
             // Costo del consumo = sacos ALIMENTADOS (encabezado) × precio FIFO ponderado.
             // Antes se escalaba al total FIFO (que incluye el descuadre del conteo) y no
             // cuadraba sacos × precio = costo. El descuadre va al "Ajuste conteo" de Bodega.
-            const target = (fedLib[f.item_id] / lpsNow) * ps
+            const target = (lpsNow ? fedLib[f.item_id] / lpsNow : sacosLote[f.item_id]) * ps
             return { ...f, costo: Number(f.costo) * (target / c) }
           })
         } catch { /* si falla el FIFO, se queda el costo congelado */ }
@@ -139,8 +149,9 @@ export default function Reportes({ finca, fincas, esJefe, enfoqueInsumos }) {
     }
     setFilas(filas)
     setPrecioSacoFifo(pSaco)
+    setLpsMix(mix)
     setCargando(false)
-  }, [finca.id, desde, hasta, todasFincas, lps])
+  }, [finca.id, desde, hasta, todasFincas, lps, lpsHist])
 
   useEffect(() => { cargar() }, [cargar])
 
@@ -167,6 +178,7 @@ export default function Reportes({ finca, fincas, esJefe, enfoqueInsumos }) {
     let vivo = true
     supabase.schema('produccion').from('finca').select('libras_por_saco').eq('id', finca.id).maybeSingle()
       .then(({ data }) => { if (vivo) setLps(Number(data?.libras_por_saco) > 0 ? Number(data.libras_por_saco) : LIBRAS_POR_SACO) })
+    cargarLpsHist(finca.id).then(h => { if (vivo) setLpsHist(h) })
     return () => { vivo = false }
   }, [finca.id])
 
@@ -492,7 +504,7 @@ export default function Reportes({ finca, fincas, esJefe, enfoqueInsumos }) {
   // En la vista "Balanceado" se piensa en SACOS (como se compra): sacos primero,
   // libras como equivalente, y el costo unitario en /saco.
   const balView = tipo === 'balanceado'
-  const lpsEff = todasFincas ? LIBRAS_POR_SACO : (lps || LIBRAS_POR_SACO)
+  const lpsEff = todasFincas ? LIBRAS_POR_SACO : (lpsRango(lpsHist, lps, desde, hasta) || lpsMix || lps || LIBRAS_POR_SACO)
   // Desglose por lote de una fila agrupada por producto/insumo: devuelve las
   // líneas {fecha, cant, precio, costo} y las unidades para mostrar. null = sin desglose.
   const loteDatos = g => {
@@ -563,7 +575,7 @@ export default function Reportes({ finca, fincas, esJefe, enfoqueInsumos }) {
   // en la unidad de compra, solo cuando la unidad de uso es real y distinta.
   const equivale = g => {
     if (g.mixto || !g.cantidad) return '—'
-    if (g.tipo === 'balanceado') return miles(g.cantidad / (todasFincas ? LIBRAS_POR_SACO : lps)) + ' sacos'
+    if (g.tipo === 'balanceado') return miles(g.cantidad / lpsEff) + ' sacos'
     if (g.tipo === 'insumo') {
       const fi = factoresIns[g.clave]
       const gen = u => { const x = String(u || '').toLowerCase(); return !x || x === 'unidad' || x === 'unidades' || x === 'u' }
