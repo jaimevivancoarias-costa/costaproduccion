@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from 'react'
+import { cargarLpsHist, lpsEn } from '../lib/lps'
 import { procesarRecosteos } from '../lib/recosteoPendiente'
 import { supabase } from '../lib/supabase'
 import { confirmarAntesDeConteo } from '../lib/avisoConteo'
@@ -121,6 +122,9 @@ export default function InventarioBalanceado({ finca, esJefe, esJefeGlobal, abri
   const [motivoDesc, setMotivoDesc] = useState({})   // motivo del descuadre
   const [motivoOtro, setMotivoOtro] = useState({})
   const [lps, setLps] = useState(LIBRAS_POR_SACO)    // libras por saco (del parámetro de la base)
+  const [lpsHist, setLpsHist] = useState([])         // conversión por fecha (Marexport 55,1156 hasta oct-2026)
+  useEffect(() => { let vivo = true; cargarLpsHist(finca.id).then(h => { if (vivo) setLpsHist(h) }); return () => { vivo = false } }, [finca.id])
+  const lpsDia = d => lpsEn(lpsHist, lps, d)
   const [detToma, setDetToma] = useState(null)       // conteo expandido (ver descuadres)
   const [detLineas, setDetLineas] = useState({})
   const [guardando, setGuardando] = useState(false)
@@ -348,7 +352,7 @@ export default function InventarioBalanceado({ finca, esJefe, esJefeGlobal, abri
         .select('producto_id, libras, piscina!inner(finca_id)')
         .eq('piscina.finca_id', finca.id).eq('fecha', fecha).eq('sin_alimentacion', false)
       if (!vivo) return
-      const f = lps || LIBRAS_POR_SACO
+      const f = lpsEn(lpsHist, lps, fecha)
       const m = {}
       ;(data || []).forEach(r => { if (r.producto_id) m[r.producto_id] = (m[r.producto_id] || 0) + Number(r.libras || 0) / f })
       const sac = {}; Object.entries(m).forEach(([id, v]) => { sac[id] = String(Math.round(v * 1e6) / 1e6) })
@@ -359,7 +363,7 @@ export default function InventarioBalanceado({ finca, esJefe, esJefeGlobal, abri
       if (!editToma) setConsumoDia(sac)
     })()
     return () => { vivo = false }
-  }, [contando, fecha, finca.id, primeraVez, lps, editToma])
+  }, [contando, fecha, finca.id, primeraVez, lps, lpsHist, editToma])
 
   // Saldo del SISTEMA a la fecha del conteo (para conteos con fecha pasada: el
   // sistema debe mostrar lo que había ESE día, no el saldo de hoy). Al editar un
@@ -441,7 +445,6 @@ export default function InventarioBalanceado({ finca, esJefe, esJefeGlobal, abri
     let vivo = true
     setMovAbierto({})
     ;(async () => {
-      const f = lps || LIBRAS_POR_SACO
       const [{ data: ings }, { data: ali }] = await Promise.all([
         supabase.schema('produccion').from('ingreso_balanceado')
           .select('fecha, ingreso_balanceado_linea(producto_id, cantidad)')
@@ -460,12 +463,12 @@ export default function InventarioBalanceado({ finca, esJefe, esJefeGlobal, abri
       const aAgg = {}
       ;(ali || []).forEach(r => { if (!r.producto_id || !r.fecha) return; const k = r.producto_id + '|' + r.fecha; aAgg[k] = (aAgg[k] || 0) + Number(r.libras || 0) })
       const am = {}
-      Object.entries(aAgg).forEach(([k, v]) => { const i = k.indexOf('|'); const id = k.slice(0, i), ff = k.slice(i + 1); (am[id] = am[id] || []).push({ fecha: ff, cant: v / f }) })
+      Object.entries(aAgg).forEach(([k, v]) => { const i = k.indexOf('|'); const id = k.slice(0, i), ff = k.slice(i + 1); (am[id] = am[id] || []).push({ fecha: ff, cant: v / lpsEn(lpsHist, lps, ff) }) })
       Object.values(am).forEach(arr => arr.sort((a, b) => (a.fecha < b.fecha ? -1 : 1)))
       setAplicoDet(am)
     })()
     return () => { vivo = false }
-  }, [vista, desde, hasta, finca.id, lps])
+  }, [vista, desde, hasta, finca.id, lps, lpsHist])
 
   // Resumen de "Conteos anteriores": todas las líneas de cada conteo + el
   // consumo $ del corte (del conteo al siguiente, o a hoy). Se carga una vez.
@@ -481,7 +484,6 @@ export default function InventarioBalanceado({ finca, esJefe, esJefeGlobal, abri
       setLineasToma(byToma)
 
       // Consumo del día (en vivo) de cada conteo, para mostrarlo también en los viejos.
-      const fL = lps || LIBRAS_POR_SACO
       const fechas = [...new Set(tomas.map(t => t.fecha))]
       const { data: ali } = await supabase.schema('produccion').from('alimentacion')
         .select('producto_id, libras, fecha, piscina!inner(finca_id)')
@@ -490,7 +492,7 @@ export default function InventarioBalanceado({ finca, esJefe, esJefeGlobal, abri
       const porFecha = {}
       ;(ali || []).forEach(r => { if (!r.producto_id) return; const k = r.fecha + '|' + r.producto_id; porFecha[k] = (porFecha[k] || 0) + Number(r.libras || 0) })
       const cdm = {}
-      tomas.forEach(t => { const mm = {}; (byToma[t.id] || []).forEach(l => { const raw = porFecha[t.fecha + '|' + l.producto_id]; if (raw != null) mm[l.producto_id] = raw / fL }); cdm[t.id] = mm })
+      tomas.forEach(t => { const mm = {}; (byToma[t.id] || []).forEach(l => { const raw = porFecha[t.fecha + '|' + l.producto_id]; if (raw != null) mm[l.producto_id] = raw / lpsEn(lpsHist, lps, t.fecha) }); cdm[t.id] = mm })
       setConsumoDiaToma(cdm)
       if (!esJefe) return
       // En tandas de 3 (no todas a la vez): pedir una llamada por conteo de golpe
@@ -514,7 +516,7 @@ export default function InventarioBalanceado({ finca, esJefe, esJefeGlobal, abri
       setConsumoToma(cmap)
     })()
     return () => { vivo = false }
-  }, [tomas, finca.id, esJefe, lps])
+  }, [tomas, finca.id, esJefe, lps, lpsHist])
 
   // El Sistema del conteo es el GUARDADO (congelado), no un recálculo en vivo:
   // un conteo cerrado no se mueve solo, y el MISMO número se ve en editar,
@@ -653,7 +655,7 @@ export default function InventarioBalanceado({ finca, esJefe, esJefeGlobal, abri
     // (no se tocó), se usa el EXACTO para no perder precisión; si se editó, lo tecleado.
     const exo = editToma ? contadoExacto[s.producto_id] : undefined
     const mainVal = (exo != null && hayS && Math.round(exo * 100) === Math.round(Number(txt) * 100)) ? exo : Number(txt)
-    const c = (hayS || hayL) ? (hayS ? mainVal : 0) + (hayL ? Number(String(lib).replace(',', '.')) / (lps || LIBRAS_POR_SACO) : 0) : null
+    const c = (hayS || hayL) ? (hayS ? mainVal : 0) + (hayL ? Number(String(lib).replace(',', '.')) / lpsDia(fecha) : 0) : null
     // Modelo "había": el conteo guarda lo que había al INICIO del día.
     // s.saldo ya tiene restado el consumo de hoy, así que había = s.saldo + hoy.
     // Si contó DESPUÉS, escribió lo que quedó → se le suma lo de hoy para
@@ -682,7 +684,7 @@ export default function InventarioBalanceado({ finca, esJefe, esJefeGlobal, abri
              // Redondeada a 2 decimales: así una diferencia minúscula por la
              // conversión (ej. 0.002) cuenta como "Cuadra", no "Sobran 0".
              diferencia: habiaContado === null ? null : Math.round((habiaContado - habiaSistema) * 100) / 100 }
-  }), [saldos, precios, contado, contadoExacto, sueltas, lps, consumoDia, consDiaRef, contoDespues, saldoFecha, editToma, sistemaEdit, fecha])
+  }), [saldos, precios, contado, contadoExacto, sueltas, lps, lpsHist, consumoDia, consDiaRef, contoDespues, saldoFecha, editToma, sistemaEdit, fecha])
   const llenadas = filas.filter(f => f.contado !== null).length
 
   // Hoja de revisión (modo "Revisar bodega"): lo de la pantalla, sin guardar nada.
@@ -1436,7 +1438,7 @@ export default function InventarioBalanceado({ finca, esJefe, esJefeGlobal, abri
                   llegaron {limpio(postPorProd[f.producto_id].cant)} el {ddmm(postPorProd[f.producto_id].fecha)}
                 </span></span>
               )}</Cel>
-              <Cel centro gris><span style={{ color: NAVY, fontWeight: 500 }}>Saco</span> → Libras<div style={{ fontSize: '10px', color: GRIS }}>1 saco = {lps} lb</div></Cel>
+              <Cel centro gris><span style={{ color: NAVY, fontWeight: 500 }}>Saco</span> → Libras<div style={{ fontSize: '10px', color: GRIS }}>1 saco = {lpsDia(fecha)} lb</div></Cel>
               {modoIni ? (<>
                 <Cel centro gris></Cel>
                 <div style={{ padding: '5px 10px' }}>
@@ -1461,7 +1463,7 @@ export default function InventarioBalanceado({ finca, esJefe, esJefeGlobal, abri
                       <CampoNumero maxDec={2} value={sueltas[f.producto_id] ?? ''} placeholder="0" onChange={v => setSueltas(c => ({ ...c, [f.producto_id]: v }))} style={{ ...inp, width: '70px', textAlign: 'right' }} />
                     </div>
                   </div>
-                  {f.contado !== null && <div style={{ fontSize: '9.5px', color: GRIS, marginTop: '4px', textAlign: 'center' }}>= {limpio(f.contado)} sacos · {limpio(f.contado * lps)} lb</div>}
+                  {f.contado !== null && <div style={{ fontSize: '9.5px', color: GRIS, marginTop: '4px', textAlign: 'center' }}>= {limpio(f.contado)} sacos · {limpio(f.contado * lpsDia(fecha))} lb</div>}
                 </div>
                 {/* Consumo del día */}
                 <Cel centro>
