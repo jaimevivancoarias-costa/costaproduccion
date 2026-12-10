@@ -2067,7 +2067,7 @@ export default function Inventario({ finca, esJefe, esJefeGlobal, abrirIngresos,
                 </>) : (<>
                   {/* Sistema / Había antes (recalculado a la fecha del conteo) */}
                   <Celda centro gris>
-                    <><span style={{ fontWeight: 600 }}>{limpio(f.esperado)}</span><div style={{ fontSize: '10px', color: '#aab8c6' }}>{uPresF}</div></>
+                    <><span style={{ fontWeight: 600 }}>{limpio(f.esperado)}</span><div style={{ fontSize: '10px', color: '#aab8c6' }}>{uPresF}</div>{aplicaTxt(f.insumo_id, f.esperado) && <div style={{ fontSize: '10px', color: GRIS }}>= {aplicaTxt(f.insumo_id, f.esperado)}</div>}</>
                   </Celda>
                   {/* Contó (input + equivalencia chiquita) */}
                   <div style={{ padding: '5px 10px', borderLeft: '0.5px solid #f1f6f9' }}>
@@ -2097,12 +2097,13 @@ export default function Inventario({ finca, esJefe, esJefeGlobal, abrirIngresos,
                   {/* Diferencia (Contó − Sistema recalculado) */}
                   <Celda centro color={f.diferencia === null ? '#c3d0db' : f.diferencia < 0 ? ROJO : f.diferencia > 0 ? AMBAR : VERDE}>
                     {f.diferencia === null ? (soloRevisar ? '—' : noContados === 'cero' ? 'Queda en 0' : 'Se mantiene') : f.diferencia === 0 ? 'Cuadra' : (f.diferencia < 0 ? 'Faltan ' : 'Sobran ') + limpio(Math.abs(f.diferencia))}
+                    {f.diferencia !== null && f.diferencia !== 0 && aplicaTxt(f.insumo_id, f.diferencia) && <div style={{ fontSize: '10px', color: GRIS, fontWeight: 400 }}>= {aplicaTxt(f.insumo_id, f.diferencia)}</div>}
                   </Celda>
                   {/* Queda (Contó − Consumo del día; si no has contado, el esperado = Sistema − Consumo) */}
                   <Celda centro fuerte color={NAVY}>
                     {f.contado !== null
-                      ? <><span style={{ fontWeight: 700 }}>{limpio(f.saldoFinal)}</span><div style={{ fontSize: '10px', color: GRIS }}>{uPresF}</div></>
-                      : <><span style={{ fontWeight: 600, color: GRIS }}>{limpio(Number(f.saldo))}</span><div style={{ fontSize: '10px', color: '#aab8c6' }}>{uPresF}</div></>}
+                      ? <><span style={{ fontWeight: 700 }}>{limpio(f.saldoFinal)}</span><div style={{ fontSize: '10px', color: GRIS }}>{uPresF}</div>{aplicaTxt(f.insumo_id, f.saldoFinal) && <div style={{ fontSize: '10px', color: GRIS, fontWeight: 400 }}>= {aplicaTxt(f.insumo_id, f.saldoFinal)}</div>}</>
+                      : <><span style={{ fontWeight: 600, color: GRIS }}>{limpio(Number(f.saldo))}</span><div style={{ fontSize: '10px', color: '#aab8c6' }}>{uPresF}</div>{aplicaTxt(f.insumo_id, f.saldo) && <div style={{ fontSize: '10px', color: '#aab8c6', fontWeight: 400 }}>= {aplicaTxt(f.insumo_id, f.saldo)}</div>}</>}
                   </Celda>
                 </>)}
                 {!modoIni && f.contado !== null && postPorInsumo[f.insumo_id] && f.diferencia > 0.0001
