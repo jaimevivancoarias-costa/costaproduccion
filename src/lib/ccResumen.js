@@ -64,10 +64,44 @@ export function miercolesPorCiclo(muestreos, piscinas) {
   return out
 }
 
+// De dónde vino cada ciclo y qué salió de él. `entradas` son filas de
+// evento_destino (transferencias que le llegaron); `salidas`, sus eventos de
+// transferencia y raleo.
+export function movimientosPorCiclo(entradas, salidas) {
+  const out = {}
+  const de = id => out[id] || (out[id] = { vino: [], salio: [] })
+  for (const r of entradas || []) {
+    const e = r.evento
+    if (e?.tipo !== 'transferencia') continue
+    de(r.ciclo_destino_id).vino.push({
+      piscina: e.ciclo?.piscina?.nombre || '—', fecha: e.fecha,
+      cantidad: Number(r.cantidad) || 0, gramaje: Number(e.gramaje) || null,
+    })
+  }
+  for (const e of salidas || []) {
+    const destinos = e.destinos || []
+    de(e.ciclo_id).salio.push({
+      tipo: e.tipo, fecha: e.fecha, libras: Number(e.libras) || null,
+      cantidad: destinos.reduce((t, d) => t + (Number(d.cantidad) || 0), 0),
+      a: destinos.map(d => d.ciclo?.piscina?.nombre).filter(Boolean),
+    })
+  }
+  for (const m of Object.values(out)) {
+    m.vino.sort((a, b) => a.fecha.localeCompare(b.fecha))
+    m.salio.sort((a, b) => a.fecha.localeCompare(b.fecha))
+  }
+  return out
+}
+
 // ── Fila por piscina ─────────────────────────────────────────────────────────
 // Todo lo que pide la tabla: crecimiento, alimento, biomasa, FCA, densidad, tolvas.
-export function filaPiscina({ p, d, x, pl, mie }) {
+export function filaPiscina({ p, d, x, pl, mie, mov, origen }) {
   const ha = Number(p.hectareas) || 0
+  // Lo que pasó a otras piscinas se resta; el raleo se pesa en libras y no
+  // tiene cuenta de animales, así que no se resta.
+  const entraron = Number(p.animales_entrada) || null
+  const salieron = (mov?.salio || []).filter(s => s.tipo === 'transferencia').reduce((t, s) => t + s.cantidad, 0)
+  const quedan = entraron && salieron > 0 ? Math.max(0, entraron - salieron) : null
   // Biomasa = la misma de Estimación (al día del muestreo); la plata usa la llevada a hoy.
   const bio = pl?.bioEst || pl?.bio || null
   const raleo = Number(x?.raleo_lb) || 0
@@ -103,7 +137,10 @@ export function filaPiscina({ p, d, x, pl, mie }) {
     lbHaDia: cons7 != null && ha ? cons7 / ha / 7 : null,
     fca: fcaA(1), fca90: fcaA(0.9), fca80: fcaA(0.8),
     // Animales que entraron a la piscina: la base de la densidad inicial.
-    sembrado: Number(p.animales_entrada) || null,
+    sembrado: entraron,
+    salieron: salieron || null, quedan,
+    quedanM2: quedan != null && ha ? quedan / ha / 10000 : null,
+    vino: mov?.vino || [], salidas: mov?.salio || [], origen: origen || null,
     densHa: Number(p.densidad_ini) || null, densM2: Number(p.densidad_ini) ? Number(p.densidad_ini) / 10000 : null,
     tolvas, lbTolva: tolvas && cons7 != null ? cons7 / 7 / tolvas : null,
     // Biomasa que le toca a cada tolva, al 100/90/80%.
