@@ -8,6 +8,7 @@ import { TABLA_CRECIMIENTO } from '../lib/estimacionTabla'
 import { construirDias, nivelCambio as nivelCambioDe, planVsEjecutado } from '../lib/calendario'
 import { diasAMeta, ritmoPropio } from '../lib/centroControl'
 import { plataPiscina } from '../lib/ccPlata'
+import { larvaViva } from '../lib/ccResumen'
 import { TablaCosecha } from './CentroControlPiscina'
 import EstimacionPrecios from './EstimacionPrecios'
 import { precioPorGramaje, ENT_TALLAS, COLA_TALLAS, ENT_LISTA_DEF, COLA_LISTA_DEF, REND_ENTERO_DEF, REND_COLA_DEF, CV_DEF } from '../lib/precios'
@@ -298,7 +299,7 @@ export default function Estimacion({ finca, esJefe, nombre }) {
     const ids = lista.map(c => c.id)
     const piscIds = lista.map(c => c.piscina.id)
     if (!ids.length) { setCiclos([]); setSel(''); setCargando(false); return }
-    const [{ data: mu }, { data: al, error: eAl }, { data: bv }, { data: ap }, { data: fr }, { data: pf }, { data: pp }, { data: sp }, { data: apPrev }, { data: prod }, { data: inv }, { data: tran }, { data: par }, { data: pc }, { data: gtq }, { data: entr }] = await Promise.all([
+    const [{ data: mu }, { data: al, error: eAl }, { data: bv }, { data: ap }, { data: fr }, { data: pf }, { data: pp }, { data: sp }, { data: apPrev }, { data: prod }, { data: inv }, { data: tran }, { data: par }, { data: pc }, { data: gtq }, { data: entr }, { data: sal }] = await Promise.all([
       supabase.schema('produccion').from('muestreo').select('ciclo_id, fecha, peso_gramos').in('ciclo_id', ids).lte('fecha', hasta).order('fecha'),
       traerTodo(() => supabase.schema('produccion').from('alimentacion').select('ciclo_id, fecha, libras, sin_alimentacion, precio_saco, producto_id').in('ciclo_id', ids).lte('fecha', hasta).order('id')),
       supabase.schema('produccion').from('biomasa_validada').select('ciclo_id, fuente, valor_lb, fecha_ref, validada_por, validada_en').in('ciclo_id', ids).lte('fecha_ref', hasta).order('validada_en', { ascending: false }),
@@ -317,7 +318,10 @@ export default function Estimacion({ finca, esJefe, nombre }) {
       supabase.schema('produccion').from('gramaje_teorico').select('ciclo_id, fecha, peso_teorico').in('ciclo_id', ids).lte('fecha', hasta).order('fecha'),
       // Peso con que llegó por transferencia (para piscinas sin gramaje de precría).
       supabase.schema('produccion').from('evento_destino').select('ciclo_destino_id, evento:evento_id(gramaje)').in('ciclo_destino_id', ids),
+      // Lo que ya salió a otras piscinas (se descuenta de la población).
+      supabase.schema('produccion').from('evento').select('ciclo_id, fecha, tipo, destinos:evento_destino (cantidad)').in('ciclo_id', ids).eq('tipo', 'transferencia').lte('fecha', hasta).order('fecha'),
     ])
+    const salDe = {}; (sal || []).forEach(e => { (salDe[e.ciclo_id] ||= []).push({ tipo: e.tipo, fecha: e.fecha, cantidad: (e.destinos || []).reduce((t, d) => t + (Number(d.cantidad) || 0), 0) }) })
     if (eAl) setAviso({ tipo: 'error', texto: msgError(eAl, 'leer el balanceado') })
     const gEntDe = {}; (entr || []).forEach(t => { if (Number(t.evento?.gramaje) > 0) gEntDe[t.ciclo_destino_id] = Number(t.evento.gramaje) })
     const teoDe = {}; (gtq || []).forEach(t => { (teoDe[t.ciclo_id] ||= []).push({ fecha: t.fecha, g: Number(t.peso_teorico) }) })
@@ -395,7 +399,8 @@ export default function Estimacion({ finca, esJefe, nombre }) {
         area: Number(c.piscina.hectareas) || 0, tolvas: c.piscina.tolvas != null ? Number(c.piscina.tolvas) : null,
         raciones: c.piscina.raciones != null ? Number(c.piscina.raciones) : null,
         productoId: (prodCic[c.id] || {}).pid || null,
-        larva: Number(c.cantidad_larva) || 0, pl: gEntrada || 0.5, siembra,
+        larva: larvaViva(c.cantidad_larva, salDe[c.id], ms.length ? ms[ms.length - 1].fecha : null),
+        larvaTotal: Number(c.cantidad_larva) || 0, salidas: salDe[c.id] || [], pl: gEntrada || 0.5, siembra,
         gramaje, ultMuestreo: ms.length ? ms[ms.length - 1].fecha : null,
         muestreos: ms.map(m => ({ dia: diasEntre(siembra, m.fecha), g: m.peso, fecha: m.fecha })).filter(p => p.dia >= 0 && p.g > 0),
         // Teórico del domingo: serie para la curva + el último con su real y diferencia.
@@ -1268,6 +1273,14 @@ export default function Estimacion({ finca, esJefe, nombre }) {
                 {ventanas.map(w => <span key={w.n} style={{ ...celComp, textAlign: 'center', borderLeft: '0.5px solid #eef3f7', fontSize: '10.5px', color: '#9fb0bf' }}>{w.ayuno} / {w.falt}</span>)}
               </div>
               <div style={{ marginTop: '8px', fontSize: '11px', color: '#9fb0bf' }}>Un día sin registro no se toma como ayuno: se usa el total cargado en el período.</div>
+              {fila.salidas.length > 0 && (
+                <div style={{ marginTop: '6px', fontSize: '11.5px', color: AMBAR }}>
+                  {fila.salidas.map((s, i) => <div key={i}>El {cortita(s.fecha)} salieron {miles(s.cantidad)} en transferencia.</div>)}
+                  {fila.larva < fila.larvaTotal
+                    ? <div>La sobrevivencia se calcula con {miles(fila.larva)} (de {miles(fila.larvaTotal)}).</div>
+                    : <div>Se descuentan cuando haya un peso de domingo posterior; hasta entonces la sobrevivencia cuenta {miles(fila.larvaTotal)}.</div>}
+                </div>
+              )}
             </Caja>
           )}
 

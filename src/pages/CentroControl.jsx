@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase'
 import { hoyISO, sumarDias, MESES } from '../lib/fechas'
 import { accionDe, resumenFinca, accionPrincipal, bandeja, fcaPorFinca, ACCIONES } from '../lib/centroControl'
 import { plataPiscina, precioOptsDe, frasePlata, DIAS_RIESGO } from '../lib/ccPlata'
-import { aplicarFiltros, filaPiscina, miercolesPorCiclo, movimientosPorCiclo, mesDe, sumaPorCiclo } from '../lib/ccResumen'
+import { aplicarFiltros, filaPiscina, miercolesPorCiclo, movimientosPorCiclo, larvaViva, mesDe, sumaPorCiclo } from '../lib/ccResumen'
 import { traerTodo } from '../lib/traerTodo'
 import { NAVY, AZUL, GRIS, VERDE, AMBAR, ROJO, BORDE, num1, num2, pct0, signo, flecha, fcaTono, desTono, card, enlace, Pill, dinero } from '../components/ccUi'
 import Filtros, { FILTROS_VACIOS } from '../components/ccFiltros'
@@ -114,7 +114,11 @@ export default function CentroControl({ onAbrirFinca }) {
     return () => { vivo = false }
   }, [recarga])
 
-  const dDe = useMemo(() => { const m = {}; for (const d of plataRaw) m[d.ciclo_id] = d; return m }, [plataRaw])
+  const dDe = useMemo(() => {
+    const m = {}, peso = Object.fromEntries((pisc || []).map(p => [p.ciclo_id, p.fecha_peso]))
+    for (const d of plataRaw) m[d.ciclo_id] = { ...d, larva: larvaViva(d.larva, movDe.mov[d.ciclo_id]?.salio, peso[d.ciclo_id]) }
+    return m
+  }, [plataRaw, pisc, movDe])
   const xDe = useMemo(() => { const m = {}; for (const x of extraRaw) m[x.ciclo_id] = x; return m }, [extraRaw])
   const fca = useMemo(() => fcaPorFinca(ciclos), [ciclos])
   // Plata por piscina (biomasa por consumo + precios + ha·día REAL), clave = ciclo_id.

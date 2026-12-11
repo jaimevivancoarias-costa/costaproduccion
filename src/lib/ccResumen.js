@@ -93,6 +93,17 @@ export function movimientosPorCiclo(entradas, salidas) {
   return out
 }
 
+// Animales que siguen en la piscina para calcular sobrevivencia y plata. Lo que
+// salió por transferencia se descuenta solo cuando ya hay un peso de esa fecha o
+// posterior: antes, el consumo y el peso todavía son de la población completa.
+export function larvaViva(total, salidas, fechaPeso) {
+  const t = Number(total) || 0
+  const salio = (salidas || [])
+    .filter(s => s.tipo === 'transferencia' && fechaPeso && s.fecha <= fechaPeso)
+    .reduce((a, s) => a + (Number(s.cantidad) || 0), 0)
+  return salio > 0 && salio < t ? t - salio : t
+}
+
 // ── Fila por piscina ─────────────────────────────────────────────────────────
 // Todo lo que pide la tabla: crecimiento, alimento, biomasa, FCA, densidad, tolvas.
 export function filaPiscina({ p, d, x, pl, mie, mov, origen }) {
