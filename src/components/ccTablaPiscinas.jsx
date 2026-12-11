@@ -17,7 +17,7 @@ const otraFecha = (f, cab) => f && f !== cab ? <span style={{ fontSize: '10px', 
 const sacos = n => num1(n / PARAM.pesoSaco)   // mismo peso de saco que Estimación
 
 const COLS = [
-  { id: 'densM2', txt: 'Cam/m²', grupo: 'Siembra', title: 'Camarones sembrados por m² al inicio del ciclo', v: f => f.densM2 >= 1 ? num1(f.densM2) : f.densM2 ? <span style={{ color: '#B7791F' }} title={`Densidad cargada: ${num0(f.densHa)}/ha — parece incompleta`}>Revisar</span> : vacio },
+  { id: 'densM2', txt: 'Cam/m²', grupo: 'Siembra', title: 'Camarones sembrados por m² al inicio del ciclo', v: f => f.quedanM2 != null ? <span title={`Quedan ${num0(f.quedan)} de ${num0(f.sembrado)}`}>{num1(f.quedanM2)}<span style={{ fontSize: '10px', color: GRIS }}> quedan</span></span> : f.densM2 >= 1 ? num1(f.densM2) : f.densM2 ? <span style={{ color: '#B7791F' }} title={`Densidad cargada: ${num0(f.densHa)}/ha — parece incompleta`}>Revisar</span> : vacio },
   { id: 'dias', txt: 'Días', grupo: 'Crecimiento', v: f => f.dias ?? vacio },
   { id: 'peso', txt: 'Peso', grupo: 'Crecimiento', title: 'Peso del muestreo del domingo', v: (f, cab) => f.peso != null ? <>{num1(f.peso)} g{otraFecha(f.fechaPeso, cab.peso)}</> : vacio },
   { id: 'incSem', txt: 'Inc/sem', grupo: 'Crecimiento', title: 'Gramos que subió en la última semana', v: f => f.incSem != null ? num1(f.incSem) : vacio },
@@ -186,7 +186,7 @@ export default function TablaPiscinas({ filas, conFinca = false, onEstimacion, o
 }
 
 // Detalle de la fila: lo que no entra en la tabla.
-function Detalle({ p, f }) {
+export function Detalle({ p, f }) {
   const item = (l, v, sub) => (
     <div style={{ minWidth: '130px' }}>
       <div style={{ fontSize: '11px', color: GRIS }}>{l}</div>
@@ -197,8 +197,18 @@ function Detalle({ p, f }) {
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '14px 26px' }}>
       {item('Estado', <Pill tono={p.estado}>{p.motivo}</Pill>)}
+      {item('Vino de', f.vino.length ? [...new Set(f.vino.map(v => v.piscina))].join(' + ') : 'Siembra directa',
+        <>
+          {f.vino.map((v, i) => <div key={i}>{diaMes(v.fecha)} · {num0(v.cantidad)}{v.gramaje ? ` · ${v.gramaje.toLocaleString('es-EC')} g` : ''}</div>)}
+          {f.origen && <div>{f.origen.lab ? `Larva ${f.origen.lab}` : 'Larva'}{f.origen.siembra ? `, sembrada ${diaMes(f.origen.siembra)}` : ''}</div>}
+        </>)}
       {item('Densidad inicial', f.densHa ? `${num0(f.densHa)}/ha` : '—', f.densM2 ? `${num1(f.densM2)} por m²` : null)}
       {item('Total sembrado', f.sembrado ? num0(f.sembrado) : '—', f.sembrado ? 'animales que entraron a la piscina' : null)}
+      {f.salidas.length > 0 && item('Salió', f.salieron ? num0(f.salieron) : 'Raleo',
+        f.salidas.map((s, i) => <div key={i}>{diaMes(s.fecha)} · {s.tipo === 'raleo'
+          ? `raleo${s.libras ? ` de ${num0(s.libras)} lb` : ''}`
+          : `${num0(s.cantidad)} a ${s.a.join(', ') || '—'}`}</div>))}
+      {f.quedan != null && item('Quedan', num0(f.quedan), f.quedanM2 != null ? `${num1(f.quedanM2)} por m²` : null)}
       {item('Consumo acumulado', f.consAcum != null ? `${num0(f.consAcum)} lb` : '—')}
       {item('Debe comer por día', f.debe ? `${sacos(f.debe.med)} sacos` : '—', f.debe ? `mín ${sacos(f.debe.min)} · máx ${sacos(f.debe.max)}` : null)}
       {item('Alimento de la semana', f.cons7 != null ? `${num0(f.cons7)} lb` : '—', '7 días hasta ayer, total de la piscina')}
