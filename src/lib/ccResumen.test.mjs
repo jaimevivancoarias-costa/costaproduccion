@@ -1,5 +1,5 @@
 // Pruebas del Resumen de producción: filtros, chips, fila y orden.
-import { aplicarFiltros, chipsDe, filaPiscina, ordenar, pesoSiembra, mesDe, sumaPorCiclo, nivelTolva } from './ccResumen.js'
+import { aplicarFiltros, chipsDe, filaPiscina, ordenar, pesoSiembra, mesDe, sumaPorCiclo, nivelTolva, larvaViva } from './ccResumen.js'
 
 let fallos = 0
 const ok = (cond, msg) => { if (cond) console.log('✓', msg); else { fallos++; console.error('✗', msg) } }
@@ -50,6 +50,11 @@ ok(ordenar([{ p: { piscina: 'P10' }, f: {} }, { p: { piscina: 'P2' }, f: {} }], 
 ok([9900, 9960, 11940, 11960, 15000].map(nivelTolva).join(',') === 'verde,amarillo,amarillo,rojo,rojo', 'semáforo por tolva: 10.000 amarillo, 12.000 rojo')
 
 ok(Math.abs(f.lbHa90 - 78000 * 0.9 / 12.8) < 1e-9 && Math.abs(f.lbHaRaleo80 - (78000 * 0.8 + 1000) / 12.8) < 1e-9, 'lb/ha al 90 y 80%, el raleo se suma completo')
+
+const sal = [{ tipo: 'transferencia', fecha: '2026-12-09', cantidad: 1330030 }, { tipo: 'raleo', fecha: '2026-12-01', cantidad: 0 }]
+ok(larvaViva(2557750, sal, '2026-12-06') === 2557750, 'sin peso posterior a la transferencia no se descuenta')
+ok(larvaViva(2557750, sal, '2026-12-13') === 1227720, 'con peso posterior se descuenta lo que salió')
+ok(larvaViva(2557750, sal, null) === 2557750 && larvaViva(1000, [{ tipo: 'transferencia', fecha: '2026-12-01', cantidad: 5000 }], '2026-12-06') === 1000, 'sin peso o salida imposible: queda el total')
 
 if (fallos) { console.error(`\n${fallos} prueba(s) fallaron`); process.exit(1) }
 console.log('\nResumen de producción: todas las pruebas pasan')
