@@ -31,11 +31,12 @@ export function calcular(x) {
     est_lb: num(x.est_lb), fca: num(x.fca_neto), cpl: num(x.costo_por_libra), costo: num(x.costo_total),
     sobrevPre: num(x.sobrev_precria), alimento: num(x.alimento_lb),
   }
-  const pendiente = !(r.libras > 0)
+  const afloje = num(x.libras_raleo) || 0
+  const pendiente = !(num(x.libras_cosecha) > 0)   // falta la pesca final (puede haber aflojes ya cargados)
   const vale = estimacionVale(r)
   const sobrev = !pendiente && r.g > 0 && r.animales > 0 ? r.libras * G_LB / (r.g * r.animales) : null
   return {
-    ...r, pendiente, sobrev,
+    ...r, pendiente, afloje, sobrev,
     lbHa: !pendiente && r.ha > 0 ? r.libras / r.ha : null,
     estimado: vale ? r.est_lb : null,
     dif: !pendiente && vale ? r.libras / r.est_lb - 1 : null,
@@ -180,7 +181,7 @@ function TablaPescas({ rows, aflojes, onLibras }) {
   )
   return (
     <div style={caja}>
-      <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '1340px' }}>
+      <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '1430px' }}>
         <thead>
           <tr>
             <H k="finca" izquierda extra={{ paddingLeft: '16px' }}>Finca</H>
@@ -193,7 +194,8 @@ function TablaPescas({ rows, aflojes, onLibras }) {
             <H k="fecha_cosecha">Pesca</H>
             <H k="dias_engorde">Días</H>
             <H k="g" t="Peso del último muestreo antes de pescar">Gramaje</H>
-            <H k="libras">Libras</H>
+            <H k="afloje" t="Libras de aflojes (raleos) de este cultivo">Lb afloje</H>
+            <H k="libras" t="Libras de la pesca final + las de aflojes">Lb totales</H>
             <H k="lbHa">Lb/ha</H>
             <H k="estimado" t="Biomasa validada en Estimación antes de pescar">Estimado</H>
             <H k="dif">Real vs est.</H>
@@ -218,9 +220,10 @@ function TablaPescas({ rows, aflojes, onLibras }) {
                 <td style={td}>{corta(r.fecha_cosecha)}</td>
                 <td style={td}>{r.dias_engorde ?? vacio}</td>
                 <td style={td}>{r.g ? n1(r.g) + ' g' : vacio}</td>
+                <td style={td}>{r.afloje > 0 ? n0(r.afloje) : vacio}</td>
                 <td style={td}>
-                  <EditNum valor={r.pendiente ? null : r.libras} texto={r.pendiente ? null : n0(r.libras)} ph="Libras" vacioTxt="+ Agregar libras"
-                    etiqueta="Cargar o corregir las libras de esta pesca" onGuardar={n => onLibras(r.ciclo_id, n)} />
+                  <EditNum valor={r.pendiente ? null : r.libras} texto={r.pendiente ? null : n0(r.libras)} ph="Total" vacioTxt="+ Agregar libras"
+                    etiqueta="Cargar o corregir las libras totales (pesca + aflojes)" onGuardar={n => onLibras(r.ciclo_id, n, r.afloje)} />
                   {r.sospechosa && <span style={{ color: ROJO, fontSize: '11px' }} title="Las libras no cuadran con los animales y el gramaje: revisar si están bien digitadas"> · revisar</span>}
                 </td>
                 <td style={td}>{r.lbHa != null ? n0(r.lbHa) : vacio}</td>
@@ -230,7 +233,7 @@ function TablaPescas({ rows, aflojes, onLibras }) {
                 <td style={td}>{r.fca > 0 && !r.pendiente ? (r.fca >= 3 ? <span style={{ color: AMBAR }} title="Parece alto: revisar alimento o transferencias">{n2(r.fca)} · revisar</span> : n2(r.fca)) : vacio}</td>
                 <td style={{ ...td, paddingRight: '16px' }}>{r.cpl > 0 && !r.pendiente ? usd(r.cpl) : vacio}</td>
               </tr>
-              {abierta === r.ciclo_id && <tr><td colSpan={17} style={{ padding: 0 }}><Detalle r={r} raleos={aflojes.filter(a => a.ciclo_id === r.ciclo_id)} /></td></tr>}
+              {abierta === r.ciclo_id && <tr><td colSpan={18} style={{ padding: 0 }}><Detalle r={r} raleos={aflojes.filter(a => a.ciclo_id === r.ciclo_id)} /></td></tr>}
             </Fragment>
           ))}
         </tbody>
@@ -394,7 +397,9 @@ export default function ReportePescas({ fincas = [] }) {
   }, [fincasSel.length === 1 ? fincasSel[0] : '', desde, hasta, recarga])
 
   // Devuelven un texto de error, o null si salió bien.
-  const guardarLibras = async (cicloId, libras) => {
+  const guardarLibras = async (cicloId, total, afloje) => {
+    const libras = total - (afloje || 0)   // la pesca final es el total menos lo que ya salió en aflojes
+    if (!(libras > 0)) return `El total tiene que ser mayor que los aflojes (${n0(afloje || 0)} lb).`
     const { error } = await supabase.schema('produccion').rpc('fn_cargar_libras_pesca', { p_ciclo: cicloId, p_libras: libras })
     if (error) return error.message
     soloRecarga.current = true; setRecarga(x => x + 1); return null
