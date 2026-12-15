@@ -851,17 +851,20 @@ export default function InventarioBalanceado({ finca, esJefe, esJefeGlobal, abri
       const cd = cq && cq.consDia != null && cq.consDia > 0.0001 ? cq.consDia : null
       const consDia = cd != null ? `${limpio(cd)} sacos · congelado` : ''
       const consDiaCalc = (cd != null && cq.habia != null) ? `contó ${limpio(cq.habia - cd)} + ${limpio(cd)} = ${limpio(cq.habia)} había` : ''
+      // Equivalencia en libras debajo de cada cantidad (como el Saldo).
+      const eqLb = (q, d) => Math.abs(Number(q) || 0) > 0.0001 ? `= ${limpio(Math.abs(Number(q)) * lpsDia(d))} lb` : ''
       filasRep.push({
-        nombre, lotesLinea, viaTop: 'Saco → lb', viaSub: `1 Saco = ${lps || LIBRAS_POR_SACO} lb`,
+        nombre, lotesLinea, viaTop: 'Saco → lb', viaSub: `1 Saco = ${lpsDia(hasta)} lb`,
+        iniEq: eqLb(iniVal, desde), ingEq: eqLb(m?.ingresos, hasta), devEq: eqLb(m?.devuelto, hasta), conEq: eqLb(m?.consumo, hasta),
         inicial: limpio(iniVal || 0), ingresos: mas(m?.ingresos), devuelto: menos(m?.devuelto),
         consumo: menos(m?.consumo), consumoUsd: dinero(numDec(m?.consumo_dolares)),
-        saldoHoy: `${limpio(saldoCierre)} sacos`, saldoEquiv: `= ${limpio(saldoCierre * (lps || LIBRAS_POR_SACO))} lb`,
+        saldoHoy: `${limpio(saldoCierre)} sacos`, saldoEquiv: `= ${limpio(saldoCierre * lpsDia(hasta))} lb`,
         precio: precioCol, precioDesde: '',
         valor: dinero(valor),
         contado: conteo != null ? limpio(conteo) : '', contadoInfo,
         consDia, consDiaCalc,
         ajuste: hayAjuste ? conSigno(ajuste) : '—',
-        ajusteUsd: hayAjuste ? dinero(ajusteUsd) : '',
+        ajusteUsd: hayAjuste ? [eqLb(ajuste, hasta), dinero(ajusteUsd)].filter(Boolean).join(' · ') : '',
         motivo: descMotivo[id] || '',
       })
     })
@@ -873,10 +876,10 @@ export default function InventarioBalanceado({ finca, esJefe, esJefeGlobal, abri
     const columnas = [
       { titulo: 'Balanceado', campo: 'nombre', sub: 'lotesLinea' },
       { titulo: 'Llega / aplica', campo: 'viaTop', sub: 'viaSub' },
-      { titulo: 'Inicial', der: true, campo: 'inicial' },
-      { titulo: 'Ingresos', der: true, campo: 'ingresos' },
-      { titulo: 'Devuelto', der: true, campo: 'devuelto' },
-      { titulo: 'Consumo', der: true, campo: 'consumo' },
+      { titulo: 'Inicial', der: true, campo: 'inicial', sub: 'iniEq' },
+      { titulo: 'Ingresos', der: true, campo: 'ingresos', sub: 'ingEq' },
+      { titulo: 'Devuelto', der: true, campo: 'devuelto', sub: 'devEq' },
+      { titulo: 'Consumo', der: true, campo: 'consumo', sub: 'conEq' },
       { titulo: 'Ajuste conteo', der: true, campo: 'ajuste', sub: 'ajusteUsd' },
       { titulo: 'Saldo', der: true, campo: 'saldoHoy', sub: 'saldoEquiv', destacar: true },
       { titulo: 'Consumo $', der: true, campo: 'consumoUsd' },
@@ -889,7 +892,7 @@ export default function InventarioBalanceado({ finca, esJefe, esJefeGlobal, abri
       ] : []),
     ]
     const total = {
-      nombre: 'Total', lotesLinea: '', viaTop: '', viaSub: '', inicial: limpio(totIni), ingresos: '+' + limpio(totIng),
+      nombre: 'Total', lotesLinea: '', viaTop: '', viaSub: '', iniEq: '', ingEq: '', devEq: '', conEq: '', inicial: limpio(totIni), ingresos: '+' + limpio(totIng),
       devuelto: totDev ? '−' + limpio(totDev) : '—', consumo: totCon ? '−' + limpio(totCon) : '—',
       saldoHoy: `${limpio(totAlaFecha)} sacos`, saldoEquiv: '', consumoUsd: dinero(totConUsd), precio: '', precioDesde: '',
       valor: dinero(totValor), contado: '', contadoInfo: '', consDia: '', consDiaCalc: '',
