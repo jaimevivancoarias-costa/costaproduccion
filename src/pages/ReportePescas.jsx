@@ -1,9 +1,8 @@
-import { useState, useEffect, useMemo, Fragment } from 'react'
+import { useState, useEffect, useMemo, useRef, Fragment } from 'react'
 import { supabase } from '../lib/supabase'
-import { corta, hoyISO } from '../lib/fechas'
+import { corta, hoyISO, MESES } from '../lib/fechas'
 import { descargarCSV } from '../lib/exportar'
 import { Seg } from '../components/controles'
-import { FiltroPeriodo } from '../components/FlechasPeriodo'
 
 // Reporte de pescas: cómo terminó cada cosecha (fases, resultado, costo) y cómo se
 // compara con lo que decía la estimación. Tres vistas: Pescas, Aflojes (raleos) y
@@ -81,7 +80,7 @@ const th = { padding: '8px 8px', fontWeight: 500, fontSize: '11px', color: GRIS,
 const td = { padding: '10px 8px', fontSize: '13px', textAlign: 'right', borderTop: '0.5px solid #eef3f7', whiteSpace: 'nowrap', color: NAVY }
 const izq = { textAlign: 'left' }
 const caja = { background: 'white', border: '0.5px solid ' + BORDE, borderRadius: '12px', overflowX: 'auto' }
-const sel = { padding: '8px 12px', fontSize: '13.5px', fontFamily: 'inherit', border: '1px solid ' + BORDE, borderRadius: '10px', background: 'white', color: NAVY }
+const selEst = { padding: '8px 12px', fontSize: '13.5px', fontFamily: 'inherit', border: '1px solid ' + BORDE, borderRadius: '10px', background: 'white', color: NAVY }
 
 function Comparacion({ rows, todasFincas }) {
   const vs = rows.filter(r => r.dif != null).sort((a, b) => a.dif - b.dif)
@@ -268,19 +267,69 @@ function Aflojes({ filas, todasFincas }) {
   )
 }
 
+// Desplegable con casillas para elegir varias opciones. vacío = todas.
+function Multi({ etiqueta, todas, opciones, valor, onCambio }) {
+  const [abierto, setAbierto] = useState(false)
+  const ref = useRef(null)
+  useEffect(() => {
+    if (!abierto) return
+    const fuera = e => { if (ref.current && !ref.current.contains(e.target)) setAbierto(false) }
+    document.addEventListener('mousedown', fuera)
+    return () => document.removeEventListener('mousedown', fuera)
+  }, [abierto])
+  const sel = new Set(valor)
+  const txt = valor.length === 0 ? todas : valor.length <= 2 ? opciones.filter(o => sel.has(o.id)).map(o => o.nombre).join(', ') : `${valor.length} ${etiqueta}`
+  const alt = id => onCambio(sel.has(id) ? valor.filter(x => x !== id) : [...valor, id])
+  return (
+    <div ref={ref} style={{ position: 'relative' }}>
+      <button type="button" onClick={() => setAbierto(a => !a)} style={{ ...selEst, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+        {txt} <span style={{ fontSize: '10px', color: GRIS }}>▾</span>
+      </button>
+      {abierto && (
+        <div style={{ position: 'absolute', top: '100%', left: 0, marginTop: '4px', zIndex: 20, background: 'white', border: '1px solid ' + BORDE, borderRadius: '10px', boxShadow: '0 6px 18px rgba(12,39,66,.12)', minWidth: '210px', maxHeight: '340px', overflowY: 'auto', padding: '6px' }}>
+          <button type="button" onClick={() => onCambio([])} style={{ display: 'block', width: '100%', textAlign: 'left', border: 'none', background: valor.length === 0 ? '#eef5fb' : 'none', padding: '7px 9px', borderRadius: '7px', fontFamily: 'inherit', fontSize: '13px', color: NAVY, cursor: 'pointer', fontWeight: 600 }}>{todas}</button>
+          {opciones.map(o => (
+            <label key={o.id} style={{ display: 'flex', alignItems: 'center', gap: '9px', padding: '7px 9px', fontSize: '13px', color: NAVY, cursor: 'pointer', borderRadius: '7px' }}>
+              <input type="checkbox" checked={sel.has(o.id)} onChange={() => alt(o.id)} /> {o.nombre}
+            </label>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// Últimos 18 meses, del más reciente al más antiguo.
+function mesesDisponibles() {
+  const h = hoyISO(); let y = Number(h.slice(0, 4)), m = Number(h.slice(5, 7))
+  const out = []
+  for (let i = 0; i < 18; i++) {
+    out.push({ id: `${y}-${String(m).padStart(2, '0')}`, nombre: `${MESES[m - 1]} ${y}` })
+    m--; if (m === 0) { m = 12; y-- }
+  }
+  return out
+}
+const finDeMes = ym => { const [y, m] = ym.split('-').map(Number); return `${ym}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}` }
+
 export default function ReportePescas({ fincas = [] }) {
-  const hoy = hoyISO()
-  const [rango, setRango] = useState({ desde: hoy.slice(0, 7) + '-01', hasta: hoy })
-  const [fincaId, setFincaId] = useState('')
+  const meses = useMemo(mesesDisponibles, [])
+  const [mesesSel, setMesesSel] = useState(() => [meses[0].id])
+  const [fincasSel, setFincasSel] = useState([])
   const [vista, setVista] = useState('pescas')
   const [pescas, setPescas] = useState(null)
   const [aflojes, setAflojes] = useState([])
   const [error, setError] = useState(null)
 
+  // Se pide el rango que cubre los meses elegidos y se filtra acá.
+  const ms = [...mesesSel].sort()
+  const desde = (ms.length ? ms[0] : meses[meses.length - 1].id) + '-01'
+  const hasta = finDeMes(ms.length ? ms[ms.length - 1] : meses[0].id)
+  const llave = ms.join(',')
+
   useEffect(() => {
     let vivo = true
     setPescas(null); setError(null)
-    const a = { p_finca: fincaId || null, p_desde: rango.desde, p_hasta: rango.hasta }
+    const a = { p_finca: fincasSel.length === 1 ? fincasSel[0] : null, p_desde: desde, p_hasta: hasta }
     Promise.all([
       supabase.schema('produccion').rpc('fn_reporte_pescas', a),
       supabase.schema('produccion').rpc('fn_reporte_aflojes', a),
@@ -290,14 +339,21 @@ export default function ReportePescas({ fincas = [] }) {
       setPescas(p.data || []); setAflojes(f.data || [])
     })
     return () => { vivo = false }
-  }, [fincaId, rango.desde, rango.hasta])
+  }, [fincasSel.length === 1 ? fincasSel[0] : '', desde, hasta])
 
-  const rows = useMemo(() => (pescas || []).map(calcular), [pescas])
+  const nombresSel = new Set(fincas.filter(f => fincasSel.includes(f.id)).map(f => f.nombre))
+  const buenaFinca = x => !nombresSel.size || nombresSel.has(x.finca)
+  const buenMes = f => !ms.length || ms.includes(String(f).slice(0, 7))
+  const datos = useMemo(() => (pescas || []).filter(r => buenaFinca(r) && buenMes(r.fecha_cosecha)), [pescas, llave, fincasSel.join(',')])
+  const aflojesVis = useMemo(() => aflojes.filter(a => buenaFinca(a) && buenMes(a.fecha)), [aflojes, llave, fincasSel.join(',')])
+  const unaFinca = nombresSel.size === 1
+
+  const rows = useMemo(() => datos.map(calcular), [datos])
   const s = useMemo(() => resumir(rows), [rows])
-  const todasFincas = !fincaId
+  const todasFincas = !unaFinca
 
   const descargar = () => {
-    descargarCSV(`reporte_pescas_${rango.desde}_${rango.hasta}`, [
+    descargarCSV(`reporte_pescas_${desde}_${hasta}`, [
       { titulo: 'Finca', valor: r => r.finca }, { titulo: 'Piscina', valor: r => r.piscina }, { titulo: 'Has', valor: r => r.ha },
       { titulo: 'Laboratorio', valor: r => r.laboratorio }, { titulo: 'Precría', valor: r => r.precria },
       { titulo: 'Siembra precría', valor: r => r.fecha_siembra_precria }, { titulo: 'Larva precría', valor: r => r.larva_precria },
@@ -321,13 +377,10 @@ export default function ReportePescas({ fincas = [] }) {
     <div style={{ fontFamily: 'inherit', color: NAVY, maxWidth: '1500px' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap', marginBottom: '16px' }}>
         <div style={{ fontSize: '20px', fontWeight: 600, marginRight: '8px' }}>Reporte de pescas</div>
-        <select value={fincaId} onChange={e => setFincaId(e.target.value)} style={sel}>
-          <option value="">Todas las fincas</option>
-          {fincas.map(f => <option key={f.id} value={f.id}>{f.nombre}</option>)}
-        </select>
-        <FiltroPeriodo desde={rango.desde} hasta={rango.hasta} onCambiar={(desde, hasta) => setRango({ desde, hasta })} />
+        <Multi etiqueta="fincas" todas="Todas las fincas" opciones={fincas.map(f => ({ id: f.id, nombre: f.nombre }))} valor={fincasSel} onCambio={setFincasSel} />
+        <Multi etiqueta="meses" todas="Todos los meses" opciones={meses} valor={mesesSel} onCambio={setMesesSel} />
         {vista === 'pescas' && rows.length > 0 && (
-          <button onClick={descargar} style={{ ...sel, cursor: 'pointer', marginLeft: 'auto' }}>Descargar Excel</button>
+          <button onClick={descargar} style={{ ...selEst, cursor: 'pointer', marginLeft: 'auto' }}>Descargar Excel</button>
         )}
       </div>
       <div style={{ marginBottom: '16px' }}>
@@ -337,7 +390,7 @@ export default function ReportePescas({ fincas = [] }) {
       {error && <div style={{ color: ROJO, fontSize: '13px', marginBottom: '12px' }}>No se pudo cargar el reporte: {error}</div>}
       {pescas === null && <div style={{ color: GRIS, fontSize: '13px', padding: '20px 0' }}>Cargando…</div>}
 
-      {pescas !== null && vista === 'aflojes' && <Aflojes filas={aflojes} todasFincas={todasFincas} />}
+      {pescas !== null && vista === 'aflojes' && <Aflojes filas={aflojesVis} todasFincas={todasFincas} />}
 
       {pescas !== null && vista !== 'aflojes' && (rows.length === 0 ? (
         <div style={{ ...caja, padding: '30px', textAlign: 'center', color: GRIS, fontSize: '13px' }}>No hubo pescas en este período.</div>
