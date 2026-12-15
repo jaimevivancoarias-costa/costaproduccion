@@ -79,6 +79,37 @@ function Kpi({ k, v, nota }) {
 const th = { padding: '8px 8px', fontWeight: 500, fontSize: '11px', color: GRIS, textAlign: 'right', whiteSpace: 'nowrap' }
 const td = { padding: '10px 8px', fontSize: '13px', textAlign: 'right', borderTop: '0.5px solid #eef3f7', whiteSpace: 'nowrap', color: NAVY }
 const izq = { textAlign: 'left' }
+// Número editable en línea: clic → caja → Guardar. vacío = sin dato.
+function EditNum({ valor, texto, ph, etiqueta, onGuardar, vacioTxt }) {
+  const [abierto, setAbierto] = useState(false)
+  const [v, setV] = useState('')
+  const [bus, setBus] = useState(false)
+  const [err, setErr] = useState(null)
+  const abrir = e => { e.stopPropagation(); setV(valor != null ? String(valor) : ''); setErr(null); setAbierto(true) }
+  const guardar = async e => {
+    e.stopPropagation()
+    const n = Number(String(v).replace(/\./g, '').replace(',', '.'))
+    if (!(n > 0)) { setErr('Pon un número mayor que cero'); return }
+    setBus(true); const m = await onGuardar(n); setBus(false)
+    if (m) setErr(m); else setAbierto(false)
+  }
+  if (!abierto) return (
+    <span onClick={abrir} title={etiqueta} style={{ cursor: 'pointer' }}>
+      {texto != null ? <>{texto} <span style={{ color: '#aab8c6', fontSize: '11px' }}>✎</span></> : <span style={{ color: AZUL, fontWeight: 500 }}>{vacioTxt}</span>}
+    </span>
+  )
+  return (
+    <span onClick={e => e.stopPropagation()} style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+      <input autoFocus inputMode="decimal" value={v} placeholder={ph} onChange={e => setV(e.target.value)}
+        onKeyDown={e => { if (e.key === 'Enter') guardar(e); if (e.key === 'Escape') setAbierto(false) }}
+        style={{ width: '90px', padding: '5px 7px', border: '1px solid ' + BORDE, borderRadius: '7px', fontSize: '13px', fontFamily: 'inherit', color: NAVY }} />
+      <button onClick={guardar} disabled={bus} style={{ border: 'none', background: AZUL, color: 'white', borderRadius: '7px', padding: '5px 9px', fontSize: '12px', cursor: 'pointer', fontFamily: 'inherit' }}>{bus ? '…' : 'Guardar'}</button>
+      <button onClick={e => { e.stopPropagation(); setAbierto(false) }} style={{ border: 'none', background: 'none', color: GRIS, fontSize: '12px', cursor: 'pointer', fontFamily: 'inherit' }}>Cancelar</button>
+      {err && <span style={{ color: ROJO, fontSize: '11px', width: '100%', textAlign: 'right', whiteSpace: 'normal' }}>{err}</span>}
+    </span>
+  )
+}
+
 const caja = { background: 'white', border: '0.5px solid ' + BORDE, borderRadius: '12px', overflowX: 'auto' }
 const selEst = { padding: '8px 12px', fontSize: '13.5px', fontFamily: 'inherit', border: '1px solid ' + BORDE, borderRadius: '10px', background: 'white', color: NAVY }
 
@@ -113,14 +144,14 @@ function Comparacion({ rows, todasFincas }) {
   )
 }
 
-function Detalle({ r }) {
+function Detalle({ r, raleos = [] }) {
   const it = (k, v) => v ? <div><div style={{ fontSize: '11px', color: GRIS }}>{k}</div><div style={{ fontSize: '13px', color: NAVY, marginTop: '2px' }}>{v}</div></div> : null
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))', gap: '12px 18px', padding: '14px 18px 16px', background: '#f7f9fb' }}>
       {it('Precría', r.precria ? `${r.precria} · sembrada ${corta(r.fecha_siembra_precria)}` : 'Siembra directa')}
       {it('Larva sembrada (precría)', r.larva_precria > 0 ? n0(r.larva_precria) : null)}
       {it('Entró a engorde', r.fecha_entrada ? `${corta(r.fecha_entrada)} · ${r.animales ? n0(r.animales) + ' animales' : ''}` : null)}
-      {it('Raleos', r.n_raleos > 0 ? `${r.n_raleos} · ${n0(num(r.libras_raleo))} lb` : null)}
+      {it('Raleos', raleos.length ? raleos.map(a => `${corta(a.fecha)}: ${num(a.libras) > 0 ? n0(num(a.libras)) + ' lb' : 'sin libras'}${num(a.gramaje) ? ' a ' + n1(num(a.gramaje)) + ' g' : ''}`).join(' · ') : (r.n_raleos > 0 ? `${r.n_raleos} · ${n0(num(r.libras_raleo))} lb` : null))}
       {it('Alimento total', r.alimento ? n0(r.alimento) + ' lb' : null)}
       {it('Balanceado', r.balanceado)}
       {it('Costo balanceado', num(r.costo_balanceado) ? usd(num(r.costo_balanceado)) : null)}
@@ -132,39 +163,53 @@ function Detalle({ r }) {
   )
 }
 
-function TablaPescas({ rows, todasFincas }) {
+function TablaPescas({ rows, aflojes, onLibras }) {
   const [abierta, setAbierta] = useState(null)
+  const [orden, setOrden] = useState({ k: 'fecha_cosecha', dir: -1 })
+  const val = (r, k) => (k === 'finca' || k === 'piscina' || k === 'laboratorio') ? String(r[k] || '').toLowerCase() : (r[k] ?? -Infinity)
+  const lista = useMemo(() => [...rows].sort((a, b) => {
+    const x = val(a, orden.k), y = val(b, orden.k)
+    const c = x < y ? -1 : x > y ? 1 : 0
+    return c ? c * orden.dir : String(a.piscina).localeCompare(String(b.piscina), 'es', { numeric: true })
+  }), [rows, orden])
+  const H = ({ k, children, t, izquierda, extra }) => (
+    <th title={t} onClick={() => setOrden(o => o.k === k ? { k, dir: -o.dir } : { k, dir: (k === 'finca' || k === 'piscina' || k === 'laboratorio') ? 1 : -1 })}
+      style={{ ...th, ...(izquierda ? izq : null), ...extra, cursor: 'pointer', userSelect: 'none', color: orden.k === k ? NAVY : GRIS }}>
+      {children}{orden.k === k ? (orden.dir > 0 ? ' ↑' : ' ↓') : ''}
+    </th>
+  )
   return (
     <div style={caja}>
-      <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '1280px' }}>
+      <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '1340px' }}>
         <thead>
           <tr>
-            <th style={{ ...th, ...izq, paddingLeft: '16px' }}>Piscina</th>
-            <th style={{ ...th, ...izq }}>Laboratorio</th>
-            <th style={th} title="Días en precría y gramaje al pasar a engorde">Precría</th>
-            <th style={th} title="Sobrevivencia en precría: animales que pasaron ÷ larva sembrada">Sob. precría</th>
-            <th style={th} title="Animales que entraron a engorde por hectárea">Densidad/ha</th>
-            <th style={th} title="Días entre la pesca anterior de la piscina y esta siembra">Secado</th>
-            <th style={th}>Pesca</th>
-            <th style={th}>Días</th>
-            <th style={th} title="Peso del último muestreo antes de pescar">Gramaje</th>
-            <th style={th}>Libras</th>
-            <th style={th}>Lb/ha</th>
-            <th style={th} title="Biomasa validada en Estimación antes de pescar">Estimado</th>
-            <th style={th}>Real vs est.</th>
-            <th style={th} title="Libras pescadas ÷ (gramaje × animales que entraron a engorde)">Sobrev.</th>
-            <th style={th} title="Alimento ÷ libras producidas (descuenta lo que entró por transferencia)">FCA</th>
-            <th style={{ ...th, paddingRight: '16px' }}>Costo/lb</th>
+            <H k="finca" izquierda extra={{ paddingLeft: '16px' }}>Finca</H>
+            <H k="piscina" izquierda>Piscina</H>
+            <H k="laboratorio" izquierda>Laboratorio</H>
+            <H k="dias_precria" t="Días en precría y gramaje al pasar a engorde">Precría</H>
+            <H k="sobrevPre" t="Sobrevivencia en precría: animales que pasaron ÷ larva sembrada">Sob. precría</H>
+            <H k="densidad_ha" t="Animales que entraron a engorde por hectárea">Densidad/ha</H>
+            <H k="dias_secado" t="Días entre la pesca anterior de la piscina y esta siembra">Secado</H>
+            <H k="fecha_cosecha">Pesca</H>
+            <H k="dias_engorde">Días</H>
+            <H k="g" t="Peso del último muestreo antes de pescar">Gramaje</H>
+            <H k="libras">Libras</H>
+            <H k="lbHa">Lb/ha</H>
+            <H k="estimado" t="Biomasa validada en Estimación antes de pescar">Estimado</H>
+            <H k="dif">Real vs est.</H>
+            <H k="sobrev" t="Libras pescadas ÷ (gramaje × animales que entraron a engorde)">Sobrev.</H>
+            <H k="fca" t="Alimento ÷ libras producidas (descuenta lo que entró por transferencia)">FCA</H>
+            <H k="cpl" extra={{ paddingRight: '16px' }}>Costo/lb</H>
           </tr>
         </thead>
         <tbody>
-          {rows.map(r => (
+          {lista.map(r => (
             <Fragment key={r.ciclo_id}>
               <tr onClick={() => setAbierta(abierta === r.ciclo_id ? null : r.ciclo_id)} style={{ cursor: 'pointer' }}>
-                <td style={{ ...td, ...izq, paddingLeft: '16px', fontWeight: 500 }}>
-                  <span style={{ display: 'inline-block', width: '14px', color: GRIS, fontSize: '10px' }}>{abierta === r.ciclo_id ? '▾' : '▸'}</span>
-                  {r.piscina}{todasFincas && <span style={{ color: GRIS, fontWeight: 400, fontSize: '12px' }}> · {r.finca}</span>}
+                <td style={{ ...td, ...izq, paddingLeft: '16px', color: GRIS }}>
+                  <span style={{ display: 'inline-block', width: '14px', fontSize: '10px' }}>{abierta === r.ciclo_id ? '▾' : '▸'}</span>{r.finca}
                 </td>
+                <td style={{ ...td, ...izq, fontWeight: 500 }}>{r.piscina}</td>
                 <td style={{ ...td, ...izq }}>{r.laboratorio || vacio}</td>
                 <td style={td}>{r.dias_precria > 0 ? <>{r.dias_precria} d{num(r.gramaje_transf) ? <span style={{ color: GRIS }}> · {num(r.gramaje_transf)} g</span> : null}</> : vacio}</td>
                 <td style={td}>{r.sobrevPre > 0 ? pct(r.sobrevPre) : vacio}</td>
@@ -173,8 +218,11 @@ function TablaPescas({ rows, todasFincas }) {
                 <td style={td}>{corta(r.fecha_cosecha)}</td>
                 <td style={td}>{r.dias_engorde ?? vacio}</td>
                 <td style={td}>{r.g ? n1(r.g) + ' g' : vacio}</td>
-                <td style={td}>{r.pendiente ? <span style={{ color: AMBAR }}>Pendiente</span>
-                  : <>{n0(r.libras)}{r.sospechosa && <span style={{ color: ROJO, fontSize: '11px' }} title="Las libras no cuadran con los animales y el gramaje: revisar si están bien digitadas"> · revisar</span>}</>}</td>
+                <td style={td}>
+                  <EditNum valor={r.pendiente ? null : r.libras} texto={r.pendiente ? null : n0(r.libras)} ph="Libras" vacioTxt="+ Agregar libras"
+                    etiqueta="Cargar o corregir las libras de esta pesca" onGuardar={n => onLibras(r.ciclo_id, n)} />
+                  {r.sospechosa && <span style={{ color: ROJO, fontSize: '11px' }} title="Las libras no cuadran con los animales y el gramaje: revisar si están bien digitadas"> · revisar</span>}
+                </td>
                 <td style={td}>{r.lbHa != null ? n0(r.lbHa) : vacio}</td>
                 <td style={td}>{r.estimado != null ? n0(r.estimado) : vacio}</td>
                 <td style={{ ...td, fontWeight: 500, color: r.dif != null ? colorDif(r.dif) : NAVY }}>{r.dif != null ? pct(r.dif, true) : vacio}</td>
@@ -182,7 +230,7 @@ function TablaPescas({ rows, todasFincas }) {
                 <td style={td}>{r.fca > 0 && !r.pendiente ? (r.fca >= 3 ? <span style={{ color: AMBAR }} title="Parece alto: revisar alimento o transferencias">{n2(r.fca)} · revisar</span> : n2(r.fca)) : vacio}</td>
                 <td style={{ ...td, paddingRight: '16px' }}>{r.cpl > 0 && !r.pendiente ? usd(r.cpl) : vacio}</td>
               </tr>
-              {abierta === r.ciclo_id && <tr><td colSpan={16} style={{ padding: 0 }}><Detalle r={r} /></td></tr>}
+              {abierta === r.ciclo_id && <tr><td colSpan={17} style={{ padding: 0 }}><Detalle r={r} raleos={aflojes.filter(a => a.ciclo_id === r.ciclo_id)} /></td></tr>}
             </Fragment>
           ))}
         </tbody>
@@ -226,7 +274,7 @@ function TablaLabs({ rows }) {
   )
 }
 
-function Aflojes({ filas, todasFincas }) {
+function Aflojes({ filas, todasFincas, onRaleo }) {
   const rows = filas.map(a => ({ ...a, lb: num(a.libras) || 0, g: num(a.gramaje), ha: num(a.hectareas) }))
   const lb = rows.reduce((t, a) => t + a.lb, 0)
   const pisc = new Set(rows.map(a => a.ciclo_id))
@@ -253,9 +301,9 @@ function Aflojes({ filas, todasFincas }) {
               <tr key={a.evento_id}>
                 <td style={{ ...td, ...izq, paddingLeft: '16px', fontWeight: 500 }}>{a.piscina}{todasFincas && <span style={{ color: GRIS, fontWeight: 400, fontSize: '12px' }}> · {a.finca}</span>}</td>
                 <td style={td}>{corta(a.fecha)}</td>
-                <td style={td}>{a.lb > 0 ? n0(a.lb) : <span style={{ color: AMBAR }}>Pendiente</span>}</td>
+                <td style={td}><EditNum valor={a.lb > 0 ? a.lb : null} texto={a.lb > 0 ? n0(a.lb) : null} ph="Libras" vacioTxt="+ Agregar libras" etiqueta="Cargar o corregir las libras raleadas" onGuardar={n => onRaleo(a.evento_id, n, a.g)} /></td>
                 <td style={td}>{a.lb > 0 && a.ha ? n0(a.lb / a.ha) : vacio}</td>
-                <td style={td}>{a.g ? n1(a.g) + ' g' : vacio}</td>
+                <td style={td}><EditNum valor={a.g} texto={a.g ? n1(a.g) + ' g' : null} ph="Gramos" vacioTxt="+ Agregar gramaje" etiqueta="A qué gramaje se raleó" onGuardar={n => onRaleo(a.evento_id, a.lb > 0 ? a.lb : null, n)} /></td>
                 <td style={{ ...td, ...izq }}>{a.laboratorio || vacio}</td>
                 <td style={{ ...td, ...izq, paddingRight: '16px', whiteSpace: 'normal', color: GRIS }}>{a.observacion || ''}</td>
               </tr>
@@ -319,6 +367,8 @@ export default function ReportePescas({ fincas = [] }) {
   const [pescas, setPescas] = useState(null)
   const [aflojes, setAflojes] = useState([])
   const [error, setError] = useState(null)
+  const [recarga, setRecarga] = useState(0)
+  const soloRecarga = useRef(false)   // al guardar una libra se recarga sin vaciar la pantalla
 
   // Se pide el rango que cubre los meses elegidos y se filtra acá.
   const ms = [...mesesSel].sort()
@@ -328,7 +378,9 @@ export default function ReportePescas({ fincas = [] }) {
 
   useEffect(() => {
     let vivo = true
-    setPescas(null); setError(null)
+    if (!soloRecarga.current) setPescas(null)
+    soloRecarga.current = false
+    setError(null)
     const a = { p_finca: fincasSel.length === 1 ? fincasSel[0] : null, p_desde: desde, p_hasta: hasta }
     Promise.all([
       supabase.schema('produccion').rpc('fn_reporte_pescas', a),
@@ -339,7 +391,19 @@ export default function ReportePescas({ fincas = [] }) {
       setPescas(p.data || []); setAflojes(f.data || [])
     })
     return () => { vivo = false }
-  }, [fincasSel.length === 1 ? fincasSel[0] : '', desde, hasta])
+  }, [fincasSel.length === 1 ? fincasSel[0] : '', desde, hasta, recarga])
+
+  // Devuelven un texto de error, o null si salió bien.
+  const guardarLibras = async (cicloId, libras) => {
+    const { error } = await supabase.schema('produccion').rpc('fn_cargar_libras_pesca', { p_ciclo: cicloId, p_libras: libras })
+    if (error) return error.message
+    soloRecarga.current = true; setRecarga(x => x + 1); return null
+  }
+  const guardarRaleo = async (eventoId, libras, gramaje) => {
+    const { error } = await supabase.schema('produccion').rpc('fn_corregir_raleo', { p_evento: eventoId, p_libras: libras, p_gramaje: gramaje })
+    if (error) return error.message
+    soloRecarga.current = true; setRecarga(x => x + 1); return null
+  }
 
   const nombresSel = new Set(fincas.filter(f => fincasSel.includes(f.id)).map(f => f.nombre))
   const buenaFinca = x => !nombresSel.size || nombresSel.has(x.finca)
@@ -390,7 +454,7 @@ export default function ReportePescas({ fincas = [] }) {
       {error && <div style={{ color: ROJO, fontSize: '13px', marginBottom: '12px' }}>No se pudo cargar el reporte: {error}</div>}
       {pescas === null && <div style={{ color: GRIS, fontSize: '13px', padding: '20px 0' }}>Cargando…</div>}
 
-      {pescas !== null && vista === 'aflojes' && <Aflojes filas={aflojesVis} todasFincas={todasFincas} />}
+      {pescas !== null && vista === 'aflojes' && <Aflojes filas={aflojesVis} todasFincas={todasFincas} onRaleo={guardarRaleo} />}
 
       {pescas !== null && vista !== 'aflojes' && (rows.length === 0 ? (
         <div style={{ ...caja, padding: '30px', textAlign: 'center', color: GRIS, fontSize: '13px' }}>No hubo pescas en este período.</div>
@@ -407,7 +471,7 @@ export default function ReportePescas({ fincas = [] }) {
           {vista === 'pescas' ? (
             <>
               <Comparacion rows={rows} todasFincas={todasFincas} />
-              <TablaPescas rows={rows} todasFincas={todasFincas} />
+              <TablaPescas rows={rows} aflojes={aflojesVis} onLibras={guardarLibras} />
             </>
           ) : <TablaLabs rows={rows} />}
         </>
