@@ -18,6 +18,7 @@ import Diesel from './pages/Diesel'
 import Historial from './pages/Historial'
 import Estimacion from './pages/Estimacion'
 import CentroControl from './pages/CentroControl'
+import ReportePescas from './pages/ReportePescas'
 import CuadroPresupuestal, { DashboardPresupuestal } from './pages/CuadroPresupuestal'
 import { CuadroPct, DashboardPct } from './pages/PresupuestalPct'
 import Catalogo from './pages/Catalogo'
@@ -50,6 +51,7 @@ const GRUPOS = [
   ] },
   { titulo: 'Análisis', items: [
     { id: 'control',    nombre: 'Resumen de producción', icono: 'pulso', soloJefe: true },
+    { id: 'pescas',     nombre: 'Reporte de pescas', icono: 'barras', soloJefe: true },
     { id: 'dashboard',  nombre: 'Dashboard presupuestal', icono: 'dona', soloJefe: true },
     { id: 'resumen',    nombre: 'Resumen',        icono: 'grid', soloJefe: true },
     { id: 'reportes',   nombre: 'Reportes',       icono: 'barras', soloJefe: true, reservado: true },
@@ -555,6 +557,8 @@ export default function App() {
             <Historial key={finca.id} finca={finca} esJefe={esJefe} todasLasFincas={fincas.length} />
           ) : tabId === 'control' ? (
             <CentroControl fincas={fincas} onAbrirFinca={(fid, ciclo) => { if (ciclo) { try { sessionStorage.setItem('estimacionAbrir', ciclo) } catch { /* sin storage */ } } setFincaId(fid); irModulo('estimacion'); if (ciclo) setTimeout(() => window.dispatchEvent(new CustomEvent('estimacion-abrir', { detail: ciclo })), 0) }} />
+          ) : tabId === 'pescas' ? (
+            <ReportePescas fincas={fincas} />
           ) : tabId === 'estimacion' ? (
             <Estimacion key={finca.id} finca={finca} esJefe={esJefe} nombre={nombre} />
           ) : tabId === 'dashboard' ? (
