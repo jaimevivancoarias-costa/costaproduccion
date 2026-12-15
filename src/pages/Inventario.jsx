@@ -1251,8 +1251,12 @@ export default function Inventario({ finca, esJefe, esJefeGlobal, abrirIngresos,
       totCon += nd(m?.consumo); totConUsd += nd(m?.consumo_dolares); totSaldo += saldoCierre; totValor += valor
       totAjuste += ajuste; if (hayAjuste) { totDesc += ajusteUsd; nDesc++ }
 
+      // Equivalencia en la unidad en que se aplica, debajo de cada cantidad (pedido Puná/Oceanmarket).
+      const eqR = q => (convR && Math.abs(Number(q) || 0) > 0.0001) ? `= ${limpio(Math.abs(Number(q)) * factorN)} ${uApp.toLowerCase()}` : ''
       filasRep.push({
         nombre, lotesLinea,
+        iniEq: eqR(iniVal), ingEq: eqR(m?.ingresos), devEq: eqR(m?.devuelto), conEq: eqR(m?.consumo),
+        ajusteUsd: hayAjuste ? [eqR(ajuste), dinero(ajusteUsd)].filter(Boolean).join(' · ') : '',
         viaTop: convR ? `${uPres} → ${uApp}` : uPres, viaSub: convR ? `1 ${uPres} = ${limpio(factorN)} ${uApp}` : '',
         inicial: limpio(iniVal || 0), ingresos: mas(m?.ingresos), devuelto: menos(m?.devuelto),
         consumo: menos(m?.consumo), consumoUsd: dinero(nd(m?.consumo_dolares)),
@@ -1263,7 +1267,6 @@ export default function Inventario({ finca, esJefe, esJefeGlobal, abrirIngresos,
         contado: conteo != null ? limpio(conteo) : '', contadoInfo,
         consDia, consDiaCalc,
         ajuste: hayAjuste ? conSigno(ajuste) : '—',
-        ajusteUsd: hayAjuste ? dinero(ajusteUsd) : '',
         motivo: descMotivo[id] || '',
       })
     })
@@ -1274,10 +1277,10 @@ export default function Inventario({ finca, esJefe, esJefeGlobal, abrirIngresos,
     const columnas = [
       { titulo: 'Insumo', campo: 'nombre', sub: 'lotesLinea' },
       { titulo: 'Llega / aplica', campo: 'viaTop', sub: 'viaSub' },
-      { titulo: 'Inicial', der: true, campo: 'inicial' },
-      { titulo: 'Ingresos', der: true, campo: 'ingresos' },
-      { titulo: 'Devuelto', der: true, campo: 'devuelto' },
-      { titulo: 'Consumo', der: true, campo: 'consumo' },
+      { titulo: 'Inicial', der: true, campo: 'inicial', sub: 'iniEq' },
+      { titulo: 'Ingresos', der: true, campo: 'ingresos', sub: 'ingEq' },
+      { titulo: 'Devuelto', der: true, campo: 'devuelto', sub: 'devEq' },
+      { titulo: 'Consumo', der: true, campo: 'consumo', sub: 'conEq' },
       { titulo: 'Ajuste conteo', der: true, campo: 'ajuste', sub: 'ajusteUsd' },
       { titulo: 'Saldo', der: true, campo: 'saldoHoy', sub: 'saldoEquiv', destacar: true },
       { titulo: 'Consumo $', der: true, campo: 'consumoUsd' },
@@ -1290,7 +1293,7 @@ export default function Inventario({ finca, esJefe, esJefeGlobal, abrirIngresos,
       ] : []),
     ]
     const total = {
-      nombre: 'Total', lotesLinea: '', viaTop: '', viaSub: '', inicial: limpio(totIni), ingresos: '+' + limpio(totIng),
+      nombre: 'Total', lotesLinea: '', viaTop: '', viaSub: '', iniEq: '', ingEq: '', devEq: '', conEq: '', inicial: limpio(totIni), ingresos: '+' + limpio(totIng),
       devuelto: totDev ? '−' + limpio(totDev) : '—', consumo: totCon ? '−' + limpio(totCon) : '—',
       saldoHoy: '', saldoEquiv: '', consumoUsd: dinero(totConUsd), precio: '', precioDesde: '',
       valor: dinero(totValor), contado: '', contadoInfo: '', consDia: '', consDiaCalc: '',
