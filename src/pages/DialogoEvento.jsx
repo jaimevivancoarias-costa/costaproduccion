@@ -37,6 +37,7 @@ export function mensajeError(err) {
 
 export async function guardarEvento({ tipo, fincaId, ciclo, piscina, datos }) {
   const { fecha, laboratorioId, larva, gramaje, libras, destinos, observacion, cerrarOrigen } = datos
+  const gRaleo = Number(gramaje) > 0 ? Number(gramaje) : null
 
   if (tipo === 'siembra') {
     const pid = idPiscina(piscina)
@@ -61,7 +62,7 @@ export async function guardarEvento({ tipo, fincaId, ciclo, piscina, datos }) {
 
   if (tipo === 'raleo') {
     const { error } = await supabase.schema('produccion').from('evento')
-      .insert({ ...base, tipo: 'raleo', libras: lb })
+      .insert({ ...base, tipo: 'raleo', libras: lb, gramaje: gRaleo })
     if (error) throw error
     return
   }
@@ -527,6 +528,13 @@ export default function DialogoEvento({ tipo, ciclo, piscina, inicial, laborator
                 ? 'Con este dato el sistema calcula el costo por libra del ciclo.'
                 : 'Puedes registrarla ahora y cargar las libras cuando llegue el dato de la empacadora. Mientras esté vacía, el costo por libra queda pendiente.'}
             </div>
+          </Campo>
+        )}
+
+        {tipo === 'raleo' && (
+          <Campo label="Gramaje del raleo (g)">
+            <input inputMode="decimal" value={gramaje} placeholder="Opcional · peso promedio de lo raleado"
+                   onChange={e => setGramaje(e.target.value)} style={entrada} />
           </Campo>
         )}
 
