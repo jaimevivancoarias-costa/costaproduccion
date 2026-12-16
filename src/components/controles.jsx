@@ -36,7 +36,9 @@ export const selChip = { padding: '9px 13px', fontSize: '13.5px', fontFamily: 'i
 
 // Filtro tipeable con desplegable propio (no el datalist nativo, que se ve
 // oscuro y no se puede estilar). Escribes y filtra por coincidencia.
-export function BuscadorFiltro({ value, onChange, opciones, placeholder, minWidth = '240px' }) {
+// Con onSeleccion: se pueden marcar VARIOS (casillas); el desplegable no se cierra
+// al marcar, y el texto solo sirve para encontrar opciones en la lista.
+export function BuscadorFiltro({ value, onChange, opciones, placeholder, minWidth = '240px', seleccion, onSeleccion }) {
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
   useEffect(() => {
@@ -44,23 +46,42 @@ export function BuscadorFiltro({ value, onChange, opciones, placeholder, minWidt
     document.addEventListener('mousedown', h)
     return () => document.removeEventListener('mousedown', h)
   }, [])
+  const multi = typeof onSeleccion === 'function'
+  const sel = multi ? (seleccion || []) : []
   const q = (value || '').toLowerCase()
   const lista = opciones.filter(o => !q || String(o).toLowerCase().includes(q)).slice(0, 60)
+  const marcar = o => onSeleccion(sel.includes(o) ? sel.filter(x => x !== o) : [...sel, o])
+  const hayAlgo = value || sel.length > 0
+  const ph = sel.length === 1 ? sel[0] : sel.length > 1 ? `${sel.length} seleccionados` : placeholder
   return (
     <div ref={ref} style={{ position: 'relative', minWidth, marginLeft: 'auto' }}>
-      <input value={value} placeholder={placeholder}
+      <input value={value} placeholder={ph}
         onChange={e => { onChange(e.target.value); setOpen(true) }}
         onFocus={() => setOpen(true)}
-        style={{ ...selChip, width: '100%', paddingRight: value ? '30px' : '13px' }} />
-      {value
-        ? <button onMouseDown={e => { e.preventDefault(); onChange('') }} style={{ position: 'absolute', right: '8px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: GRIS, fontSize: '15px', lineHeight: 1 }}>×</button>
+        style={{ ...selChip, width: '100%', paddingRight: hayAlgo ? '30px' : '13px' }}
+        className={sel.length && !value ? 'ph-navy' : undefined} />
+      {sel.length > 0 && !value && <style>{'.ph-navy::placeholder{color:' + NAVY + ';opacity:1;font-weight:500}'}</style>}
+      {hayAlgo
+        ? <button title="Quitar filtro" onMouseDown={e => { e.preventDefault(); onChange(''); if (multi) onSeleccion([]) }} style={{ position: 'absolute', right: '8px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: GRIS, fontSize: '15px', lineHeight: 1 }}>×</button>
         : <span style={{ position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)', color: '#9fb0bf', fontSize: '10px', pointerEvents: 'none' }}>▾</span>}
       {open && lista.length > 0 && (
         <div style={{ position: 'absolute', top: 'calc(100% + 5px)', left: 0, right: 0, background: '#fff', border: '0.5px solid ' + BORDE, borderRadius: '11px', boxShadow: '0 8px 28px rgba(2,40,71,.16)', maxHeight: '300px', overflow: 'auto', zIndex: 40, padding: '5px' }}>
-          {lista.map(o => (
-            <button key={o} onMouseDown={e => { e.preventDefault(); onChange(o); setOpen(false) }}
-              style={{ display: 'block', width: '100%', textAlign: 'left', padding: '9px 11px', border: 'none', background: value === o ? '#F4F9FF' : 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: '13px', color: NAVY, borderRadius: '8px' }}>{o}</button>
-          ))}
+          {multi && sel.length > 0 && (
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 11px 8px', fontSize: '12px', color: GRIS, borderBottom: '0.5px solid ' + BORDE, marginBottom: '4px' }}>
+              <span>{sel.length} seleccionado{sel.length > 1 ? 's' : ''}</span>
+              <button onMouseDown={e => { e.preventDefault(); onSeleccion([]) }} style={{ background: 'none', border: 'none', cursor: 'pointer', color: AZUL, fontFamily: 'inherit', fontSize: '12px', padding: 0 }}>Limpiar</button>
+            </div>
+          )}
+          {lista.map(o => {
+            const on = multi ? sel.includes(o) : value === o
+            return (
+              <button key={o} onMouseDown={e => { e.preventDefault(); if (multi) marcar(o); else { onChange(o); setOpen(false) } }}
+                style={{ display: 'flex', alignItems: 'center', gap: '9px', width: '100%', textAlign: 'left', padding: '9px 11px', border: 'none', background: on ? '#F4F9FF' : 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: '13px', color: NAVY, borderRadius: '8px' }}>
+                {multi && <span style={{ width: '15px', height: '15px', flex: 'none', borderRadius: '4px', border: '1.5px solid ' + (on ? AZUL : '#b9c7d4'), background: on ? AZUL : '#fff', color: '#fff', fontSize: '11px', lineHeight: '12px', textAlign: 'center' }}>{on ? '✓' : ''}</span>}
+                {o}
+              </button>
+            )
+          })}
         </div>
       )}
     </div>
