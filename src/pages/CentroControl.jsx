@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase'
 import { hoyISO, sumarDias, MESES } from '../lib/fechas'
 import { accionDe, resumenFinca, accionPrincipal, bandeja, fcaPorFinca, ACCIONES } from '../lib/centroControl'
 import { plataPiscina, precioOptsDe, frasePlata, DIAS_RIESGO } from '../lib/ccPlata'
+import { puntosSemanales } from '../lib/ccSerie'
 import { aplicarFiltros, filaPiscina, miercolesPorCiclo, crecimientosPorCiclo, movimientosPorCiclo, larvaViva, mesDe, sumaPorCiclo } from '../lib/ccResumen'
 import { traerTodo } from '../lib/traerTodo'
 import { NAVY, AZUL, GRIS, VERDE, AMBAR, ROJO, BORDE, num1, num2, pct0, signo, flecha, fcaTono, desTono, card, enlace, Pill, dinero } from '../components/ccUi'
@@ -54,6 +55,7 @@ export default function CentroControl({ onAbrirFinca }) {
   const [abiertas, setAbiertas] = useState({})        // fincas desplegadas
   // Navegación interna: resumen → finca → piscina (se conserva al cambiar de pestaña).
   const [mieDe, setMieDe] = useState({})
+  const [serieRaw, setSerieRaw] = useState({ pesos: [], teo: [] })   // para la gráfica en el tiempo
   const [crecDe, setCrecDe] = useState({})   // índices de crecimiento (ISP) por ciclo
   const [movDe, setMovDe] = useState({ mov: {}, origen: {} })
   const [vista, setVista] = useState({ finca: null, ciclo: null })
@@ -95,15 +97,19 @@ export default function CentroControl({ onAbrirFinca }) {
       setMieDe(miercolesPorCiclo(mi.data, a.data))
       // De dónde vino cada piscina y lo que salió de ella (para el detalle).
       const ids = (a.data || []).map(p => p.ciclo_id)
-      const [en, sa, ci, ser] = ids.length ? await Promise.all([
+      const pids = [...new Set((a.data || []).map(p => p.piscina_id))]
+      const desdeTeo = (a.data || []).map(p => p.entrada).filter(Boolean).sort()[0] || '2026-01-01'
+      const [en, sa, ci, ser, teo] = ids.length ? await Promise.all([
         db.from('evento_destino').select('ciclo_destino_id, cantidad, evento:evento_id (tipo, fecha, gramaje, ciclo:ciclo_id (piscina:piscina_origen_id (nombre)))').in('ciclo_destino_id', ids),
         db.from('evento').select('ciclo_id, tipo, fecha, libras, destinos:evento_destino (cantidad, ciclo:ciclo_destino_id (piscina:piscina_origen_id (nombre)))').in('ciclo_id', ids).in('tipo', ['transferencia', 'raleo']),
         db.from('ciclo').select('id, fecha_siembra, laboratorio:laboratorio_id (nombre)').in('id', ids),
         // Todos los pesos de estos cultivos, para los índices de crecimiento (domingo a domingo).
         traerTodo(() => db.from('muestreo').select('ciclo_id, piscina_id, fecha, peso_gramos').in('ciclo_id', ids).order('id')),
-      ]) : [{}, {}, {}, {}]
+        traerTodo(() => db.from('gramaje_teorico').select('piscina_id, fecha, peso_teorico').in('piscina_id', pids).gte('fecha', desdeTeo).order('fecha')),
+      ]) : [{}, {}, {}, {}, {}]
       if (!vivo) return
       setCrecDe(crecimientosPorCiclo(ser.data, a.data))
+      setSerieRaw({ pesos: ser.data || [], teo: teo.data || [] })
       setMovDe({
         mov: movimientosPorCiclo(en.data, sa.data),
         origen: Object.fromEntries((ci.data || []).map(c => [c.id, { siembra: c.fecha_siembra, lab: c.laboratorio?.nombre || null }])),
@@ -155,6 +161,7 @@ export default function CentroControl({ onAbrirFinca }) {
     finca: Object.fromEntries(opciones.fincas.map(x => [x.id, x.nombre])),
   }), [opciones])
 
+  const puntosGraf = useMemo(() => puntosSemanales(serieRaw.pesos, serieRaw.teo, pisc), [serieRaw, pisc])
   const visibles = useMemo(() => aplicarFiltros(pisc, f, xDe), [pisc, f, xDe])
   const porFinca = useMemo(() => {
     const m = new Map()
@@ -262,7 +269,7 @@ export default function CentroControl({ onAbrirFinca }) {
       )}
 
       {modo === 'grafica' ? (
-        <GraficaResumen filas={visibles.map(p => ({ p, f: filaDe[p.ciclo_id] || {}, x: xDe[p.ciclo_id], crec: crecDe[p.ciclo_id] || {}, lab: movDe.origen[p.ciclo_id]?.lab || null }))} />
+        <GraficaResumen puntos={puntosGraf} filas={visibles.map(p => ({ p, f: filaDe[p.ciclo_id] || {}, x: xDe[p.ciclo_id], crec: crecDe[p.ciclo_id] || {}, lab: movDe.origen[p.ciclo_id]?.lab || null }))} />
       ) : modo === 'todas' ? (
         <TablaPiscinas filas={filasDe(visibles)} conFinca onEstimacion={irEstimacion} onPiscina={irPiscina} />
       ) : (

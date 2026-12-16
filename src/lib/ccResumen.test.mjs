@@ -63,5 +63,13 @@ ok(Math.abs(cr.ultSem - 3) < 1e-9 && Math.abs(cr.isp2 - 3.5) < 1e-9 && Math.abs(
 ok(Math.abs(cr.diario - 19.5 / 42) < 1e-9, 'crecimiento diario = (último peso − peso de entrada) ÷ días')
 ok(crecimientosPorCiclo([mu('2026-12-09', 18)], [{ ciclo_id: 'c1', piscina_id: 'p1', entrada: '2026-11-01' }]).c1.isp == null, 'sin dos domingos no hay ISP')
 
+import { puntosSemanales, lineaTiempo } from './ccSerie.js'
+const pt = puntosSemanales(
+  [mu('2026-11-22', 10), mu('2026-11-29', 13), mu('2026-12-06', 17)],
+  [{ piscina_id: 'p1', fecha: '2026-11-29', peso_teorico: 12 }],
+  [{ ciclo_id: 'c1', piscina_id: 'p1', finca_id: 'F', entrada: '2026-11-01', peso_entrada: 0.5, ancla_muestreo: false }])
+ok(pt.length === 3 && pt[1].crec === 3 && pt[1].teo === 12 && pt[1].difteo === 1 && pt[2].isp === 3.5, 'serie semanal: crecimiento, teórico, diferencia e ISP acumulado')
+ok(pt[0].sem === 3 && lineaTiempo(pt, ['c1'], 'peso', 'sem').length === 3 && lineaTiempo(pt, ['otro'], 'peso', 'fecha').length === 0, 'línea de tiempo por semana de cultivo y por piscinas elegidas')
+
 if (fallos) { console.error(`\n${fallos} prueba(s) fallaron`); process.exit(1) }
 console.log('\nResumen de producción: todas las pruebas pasan')
