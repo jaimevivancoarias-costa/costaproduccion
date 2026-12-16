@@ -64,6 +64,47 @@ export function miercolesPorCiclo(muestreos, piscinas) {
   return out
 }
 
+// Índices de crecimiento por ciclo, igual que en Gramaje: un peso de domingo por
+// semana ISO; ISP = incremento semanal (g/sem) entre domingos consecutivos.
+//   ultSem = la última semana · isp2 = promedio de las 2 últimas · isp = promedio de todas
+//   diario = (último peso − peso con que entró) ÷ días en la piscina
+// `series` = filas de muestreo (ciclo_id, piscina_id, fecha, peso_gramos); `piscinas` = filas de fn_cc_piscinas.
+export function crecimientosPorCiclo(series, piscinas) {
+  const dia = iso => new Date(iso + 'T12:00:00')
+  const semanaClave = iso => {
+    const d = dia(iso), t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()))
+    const n = t.getUTCDay() || 7
+    t.setUTCDate(t.getUTCDate() + 4 - n)
+    const ini = new Date(Date.UTC(t.getUTCFullYear(), 0, 1))
+    return t.getUTCFullYear() + '-' + String(Math.ceil(((t - ini) / 86400000 + 1) / 7)).padStart(2, '0')
+  }
+  const por = {}
+  for (const m of series || []) { if (Number(m.peso_gramos) > 0) (por[m.ciclo_id] ||= []).push({ fecha: m.fecha, peso: Number(m.peso_gramos), piscina: m.piscina_id }) }
+  const prom = a => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null)
+  const out = {}
+  for (const p of piscinas || []) {
+    const todos = (por[p.ciclo_id] || []).filter(m => m.piscina === p.piscina_id).sort((a, b) => (a.fecha < b.fecha ? -1 : 1))
+    if (!todos.length) continue
+    const byW = {}
+    todos.forEach(m => { if (dia(m.fecha).getDay() === 0) byW[semanaClave(m.fecha)] = m })
+    const dom = Object.keys(byW).sort().map(k => byW[k])
+    const incs = []
+    for (let i = 1; i < dom.length; i++) {
+      const d = Math.round((dia(dom[i].fecha) - dia(dom[i - 1].fecha)) / 86400000)
+      if (d > 0) incs.push((dom[i].peso - dom[i - 1].peso) / d * 7)
+    }
+    const ult = todos[todos.length - 1]
+    const base = pesoSiembra(p) != null ? pesoSiembra(p) : (todos.length > 1 ? todos[0].peso : null)
+    const dias = p.entrada ? Math.round((dia(ult.fecha) - dia(p.entrada)) / 86400000) : null
+    out[p.ciclo_id] = {
+      ultSem: incs.length ? incs[incs.length - 1] : null,
+      isp2: prom(incs.slice(-2)), isp: prom(incs),
+      diario: base != null && dias > 0 ? (ult.peso - base) / dias : null,
+    }
+  }
+  return out
+}
+
 // De dónde vino cada ciclo y qué salió de él. `entradas` son filas de
 // evento_destino (transferencias que le llegaron); `salidas`, sus eventos de
 // transferencia y raleo.
