@@ -8,6 +8,7 @@ import { traerTodo } from '../lib/traerTodo'
 import { NAVY, AZUL, GRIS, VERDE, AMBAR, ROJO, BORDE, num1, num2, pct0, signo, flecha, fcaTono, desTono, card, enlace, Pill, dinero } from '../components/ccUi'
 import Filtros, { FILTROS_VACIOS } from '../components/ccFiltros'
 import TablaPiscinas from '../components/ccTablaPiscinas'
+import GraficaResumen from '../components/ccGrafica'
 import CentroControlFinca from './CentroControlFinca'
 import { metaFinca, prefsCosto, haDiaCuadro } from '../lib/ajustesFinca'
 
@@ -48,7 +49,7 @@ export default function CentroControl({ onAbrirFinca }) {
   const [error, setError] = useState(null)
   const [hora, setHora] = useState(null)
   const [f, setF] = useState(FILTROS_VACIOS)
-  const [modo, setModo] = useState('finca')          // 'finca' | 'todas'
+  const [modo, setModo] = useState('finca')          // 'finca' | 'todas' | 'grafica'
   const [alerta, setAlerta] = useState('atrasadas')
   const [abiertas, setAbiertas] = useState({})        // fincas desplegadas
   // Navegación interna: resumen → finca → piscina (se conserva al cambiar de pestaña).
@@ -197,7 +198,7 @@ export default function CentroControl({ onAbrirFinca }) {
           </p>
         </div>
         <span role="tablist" style={{ display: 'inline-flex', border: '0.5px solid ' + BORDE, borderRadius: '9px', overflow: 'hidden', background: 'white' }}>
-          {[['finca', 'Por finca'], ['todas', 'Todas las piscinas']].map(([id, txt]) => (
+          {[['finca', 'Por finca'], ['todas', 'Todas las piscinas'], ['grafica', 'Gráfica']].map(([id, txt]) => (
             <button key={id} role="tab" aria-selected={modo === id} onClick={() => setModo(id)} style={{ padding: '7px 14px', fontSize: '12.5px', fontFamily: 'inherit', border: 'none', cursor: 'pointer', background: modo === id ? NAVY : 'white', color: modo === id ? 'white' : GRIS }}>{txt}</button>
           ))}
         </span>
@@ -219,7 +220,7 @@ export default function CentroControl({ onAbrirFinca }) {
       <Filtros f={f} setF={setF} opciones={opciones} nombres={nombres} visibles={visibles.length} total={pisc.length} />
 
       {/* Alertas: 4 tarjetas; la elegida muestra sus piscinas */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '10px', marginBottom: '16px' }}>
+      {modo !== 'grafica' && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '10px', marginBottom: '16px' }}>
         {ALERTAS.map(a => {
           const n = grupos[a.id].length, on = alerta === a.id
           const sub = a.id === 'atrasadas' ? (riesgo > 0 ? `~${dinero(riesgo)} en riesgo ${DIAS_RIESGO} días` : 'ninguna en riesgo') : SUB[a.id]
@@ -234,8 +235,8 @@ export default function CentroControl({ onAbrirFinca }) {
             </button>
           )
         })}
-      </div>
-      {alerta && (
+      </div>}
+      {modo !== 'grafica' && alerta && (
         <div style={{ ...card, padding: '10px 16px 8px', marginBottom: '20px' }}>
           <div style={{ fontSize: '12px', fontWeight: 500, color: GRIS, textTransform: 'uppercase', letterSpacing: '.04em', paddingBottom: '4px' }}>{ALERTAS.find(a => a.id === alerta)?.txt} · {listaAlerta.length} {listaAlerta.length === 1 ? 'piscina' : 'piscinas'}</div>
           {listaAlerta.length === 0 && <div style={{ fontSize: '13px', color: GRIS, padding: '8px 0' }}>Ninguna piscina.</div>}
@@ -256,7 +257,9 @@ export default function CentroControl({ onAbrirFinca }) {
         </div>
       )}
 
-      {modo === 'todas' ? (
+      {modo === 'grafica' ? (
+        <GraficaResumen filas={visibles.map(p => ({ p, f: filaDe[p.ciclo_id] || {}, x: xDe[p.ciclo_id], lab: movDe.origen[p.ciclo_id]?.lab || null }))} />
+      ) : modo === 'todas' ? (
         <TablaPiscinas filas={filasDe(visibles)} conFinca onEstimacion={irEstimacion} onPiscina={irPiscina} />
       ) : (
         <div style={{ ...card, padding: '14px 0 6px' }}>
