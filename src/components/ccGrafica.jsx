@@ -20,8 +20,10 @@ const ESTADOS = [
 ]
 const colorEstado = e => (ESTADOS.find(x => x[0] === e) || ESTADOS[3])[2]
 const PALETA = [AZUL, '#2E9C8A', '#C98A2B']
-const PALETA_SER = [AZUL, '#2E9C8A', '#C98A2B', '#8A5BB5', '#C2476B', '#4C7A34', '#D0652B', '#5B6B7C']
-const MAX_VALORES = 3, MAX_SERIES = 8
+const BASE_SER = [AZUL, '#2E9C8A', '#C98A2B', '#8A5BB5', '#C2476B', '#4C7A34', '#D0652B', '#5B6B7C']
+const MAX_VALORES = 3, MAX_SERIES = 30
+// Después de los 8 colores fijos se generan más, repartidos en el círculo de tonos.
+const PALETA_SER = Array.from({ length: MAX_SERIES }, (_, i) => (i < BASE_SER.length ? BASE_SER[i] : `hsl(${Math.round(((i - BASE_SER.length) * 137.5 + 20) % 360)}, 55%, ${i % 2 ? 42 : 52}%)`))
 
 // ---------------------------------------------------------------- Campos para las FILAS y SERIES
 const rango = (v, paso, u) => (v == null ? 'Sin dato' : `${Math.floor(v / paso) * paso}–${Math.floor(v / paso) * paso + paso - 1}${u}`)
@@ -261,7 +263,7 @@ function Leyenda({ items }) {
 // Barras horizontales: una fila por grupo, una barra por serie.
 function Barras({ filas, series }) {
   const W = 940, izq = 200, der = 90, top = 24
-  const ns = series.length, alto = Math.max(28, ns * 17 + 10)
+  const ns = series.length, bh = ns > 8 ? 10 : 14, paso = bh + 3, alto = Math.max(28, ns * paso + 10)
   const H = filas.length * alto + top + 34
   const ex = ejes(series, s => filas.map(f => f.v[s.i]).filter(v => v != null), 5)
   const X = (lado, v) => izq + (v - ex[lado].a) / (ex[lado].b - ex[lado].a) * (W - izq - der)
@@ -281,15 +283,15 @@ function Barras({ filas, series }) {
           <g key={d.k}>
             <text x={izq - 10} y={y0 + alto / 2 + 4} textAnchor="end" fontSize="12.5" fill={NAVY}>{d.nombre.length > 28 ? d.nombre.slice(0, 27) + '…' : d.nombre}</text>
             {series.map(s => {
-              const v = d.v[s.i], y = y0 + 5 + s.i * 17
-              if (v == null || !ex[s.eje]) return <text key={s.i} x={izq + 6} y={y + 12} fontSize="12" fill="#c9d3dc">—</text>
+              const v = d.v[s.i], y = y0 + 5 + s.i * paso
+              if (v == null || !ex[s.eje]) return null
               const xa = X(s.eje, Math.min(0, v)), xb = X(s.eje, Math.max(0, v))
               const color = ns === 1 && d.estado ? colorEstado(d.estado) : s.color
               return (
                 <g key={s.i}>
                   <title>{`${d.nombre} · ${s.label}: ${fmt(s.m, v)} · ${d.n} ${d.n === 1 ? 'dato' : 'datos'}`}</title>
-                  <rect x={xa} y={y} width={Math.max(2, xb - xa)} height={14} rx={4} fill={color} />
-                  <text x={xb + 6} y={y + 11} fontSize="11.5" fill={NAVY} fontWeight="500">{fmt(s.m, v)}</text>
+                  <rect x={xa} y={y} width={Math.max(2, xb - xa)} height={bh} rx={Math.min(4, bh / 3)} fill={color} />
+                  <text x={xb + 6} y={y + bh - 3} fontSize={bh < 14 ? '10.5' : '11.5'} fill={NAVY} fontWeight="500">{fmt(s.m, v)}</text>
                 </g>
               )
             })}
@@ -412,7 +414,7 @@ export default function GraficaResumen({ filas, puntos = [] }) {
   }, [hechos, filaDim, serieDim, usables.map(v => v.id + v.agg).join(',')])
 
   // Series dibujadas: o una por cada valor, o (si hay campo de serie) una por cada valor del campo.
-  const demasiadas = conSerie && tabla && tabla.seriesKeys.length > MAX_SERIES
+  const recortadas = conSerie && tabla && tabla.seriesKeys.length > MAX_SERIES ? tabla.seriesKeys.length : 0
   const series = useMemo(() => {
     if (!tabla) return []
     if (conSerie) {
@@ -522,8 +524,6 @@ export default function GraficaResumen({ filas, puntos = [] }) {
           <Vacio><b style={{ color: NAVY, fontWeight: 500, fontSize: '15px' }}>Tu gráfica está vacía</b><br />Toca <b style={{ fontWeight: 500 }}>+ Agregar valor</b> y elige lo que quieres medir. Se dibuja al instante.<br />Por ejemplo: peso y peso teórico, o FCA al 100%.</Vacio>
         ) : !usables.length ? (
           <Vacio>Con filas por semana o fecha solo se ven pesos, teórico, crecimiento e ISP. Agrega uno de esos como valor.</Vacio>
-        ) : demasiadas ? (
-          <Vacio>El campo de series tiene {tabla.seriesKeys.length} opciones y no cabe en colores (máximo {MAX_SERIES}). Elige otro campo o filtra por fincas.</Vacio>
         ) : (
           <>
             <div style={{ fontSize: '15px', fontWeight: 500, color: NAVY, marginBottom: '2px' }}>{titulo[0].toUpperCase() + titulo.slice(1)}</div>
@@ -531,6 +531,7 @@ export default function GraficaResumen({ filas, puntos = [] }) {
               {rs.length} {rs.length === 1 ? 'piscina' : 'piscinas'}
               {tiempo && ' · pesos de domingo, semana a semana'}
               {tipo !== 'puntos' && series.some(s => s.eje === 'R') && ' · hay dos escalas (eje der.)'}
+              {recortadas > 0 && ` · hay ${recortadas} series y solo se dibujan ${MAX_SERIES}: elige una finca en Fincas para verlas todas`}
               {conSerie && vals.length > 1 && ' · con series solo cuenta el primer valor'}
               {tipo === 'barras' && filaDim === 'piscina' && series.length === 1 && ' · el color es el estado de la piscina'}
             </div>
