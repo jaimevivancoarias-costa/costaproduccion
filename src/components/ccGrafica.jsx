@@ -304,7 +304,7 @@ function Barras({ filas, series }) {
 }
 
 // Puntos: el 1.º valor va vertical y el 2.º horizontal; un punto por cada fila (y serie).
-function Puntos({ datos, mx, my }) {
+function Puntos({ datos, mx, my, etiquetas }) {
   const W = 940, H = 440, L = 64, R = 24, T = 16, B = 52
   const ex = escala(Math.min(...datos.map(d => d.x)), Math.max(...datos.map(d => d.x)), 6)
   const ey = escala(Math.min(...datos.map(d => d.y)), Math.max(...datos.map(d => d.y)), 6)
@@ -321,7 +321,7 @@ function Puntos({ datos, mx, my }) {
         <g key={d.k} onMouseEnter={() => setOn(d.k)} onMouseLeave={() => setOn(null)}>
           <title>{`${d.nombre}\n${mx.txt}: ${fmt(mx, d.x)}\n${my.txt}: ${fmt(my, d.y)}`}</title>
           <circle cx={X(d.x)} cy={Y(d.y)} r={on === d.k ? 9 : 7} fill={d.color} fillOpacity={0.8} stroke="white" strokeWidth="1.5" />
-          {on === d.k && <text x={X(d.x)} y={Y(d.y) - 13} textAnchor="middle" fontSize="12" fill={NAVY} fontWeight="500">{d.nombre}</text>}
+          {(on === d.k || etiquetas) && <text x={X(d.x)} y={Y(d.y) - 12} textAnchor="middle" fontSize={on === d.k ? '12' : '10.5'} fill={NAVY} fontWeight={on === d.k ? '600' : '400'}>{d.nombre}</text>}
         </g>
       ))}
     </svg>
@@ -329,7 +329,7 @@ function Puntos({ datos, mx, my }) {
 }
 
 // Líneas: las filas van en el eje horizontal y cada serie es una línea.
-function Lineas({ claves, lineas, series }) {
+function Lineas({ claves, lineas, series, etiquetas }) {
   const W = 940, H = 440, L = 62, R = 62, T = 22, B = 58
   const px = i => L + (claves.length > 1 ? i / (claves.length - 1) : 0.5) * (W - L - R)
   const ex = ejes(series, s => lineas.filter(l => l.serie === s.i).flatMap(l => l.pts.map(p => p.y)), 6, false)
@@ -356,6 +356,9 @@ function Lineas({ claves, lineas, series }) {
                 <title>{`${l.label}\n${q[2].nombre}: ${fmt(l.m, q[2].y)}${q[2].n > 1 ? ` (${q[2].n} datos)` : ''}`}</title>
               </circle>
             ))}
+            {etiquetas && pts.map((q, j) => (
+              <text key={'t' + j} x={q[0]} y={l.dash ? q[1] + 17 : q[1] - 9} textAnchor="middle" fontSize="10" fontWeight="500" fill={l.color} stroke="white" strokeWidth="3" paintOrder="stroke">{nd(q[2].y, l.m.d)}</text>
+            ))}
           </g>
         )
       })}
@@ -376,6 +379,9 @@ export default function GraficaResumen({ filas, puntos = [] }) {
   const [orden, setOrden] = useState('valor')
   const [fincasSel, setFincasSel] = useState([])
   const [estadosSel, setEstadosSel] = useState([])
+  const [serieSel, setSerieSel] = useState([])     // cuáles series dibujar (vacío = todas)
+  const [filaSel, setFilaSel] = useState([])       // cuáles filas dibujar (vacío = todas)
+  const [etiquetas, setEtiquetas] = useState(true) // valores escritos sobre los datos
 
   const fincas = useMemo(() => [...new Map(filas.map(r => [r.p.finca_id, { id: r.p.finca_id, nombre: r.p.finca }])).values()].sort((a, b) => a.nombre.localeCompare(b.nombre)), [filas])
   const rs = useMemo(() => filas.filter(r => (!fincasSel.length || fincasSel.includes(r.p.finca_id)) && (!estadosSel.length || estadosSel.includes(r.p.estado || 'gris'))), [filas, fincasSel, estadosSel])
@@ -403,16 +409,21 @@ export default function GraficaResumen({ filas, puntos = [] }) {
   // Tabla dinámica: fila × serie → hechos.
   const tabla = useMemo(() => {
     if (!dFila || !usables.length) return null
-    const filasM = new Map()
+    const filasM = new Map(), filasTodas = new Set()
     for (const h of hechos) {
       const kf = claveDe(dFila, h); if (kf == null) continue
+      filasTodas.add(kf)
+      if (filaSel.length && !filaSel.includes(kf)) continue
       const ks = dSerie ? claveDe(dSerie, h) : '_'; if (ks == null) continue
+      if (serieSel.length && !serieSel.includes(ks)) continue
       if (!filasM.has(kf)) filasM.set(kf, new Map())
       const c = filasM.get(kf); if (!c.has(ks)) c.set(ks, []); c.get(ks).push(h)
     }
-    const seriesKeys = dSerie ? [...new Set(hechos.map(h => claveDe(dSerie, h)).filter(k => k != null))].sort((a, b) => String(a).localeCompare(String(b), 'es', { numeric: true })) : ['_']
-    return { filasM, seriesKeys }
-  }, [hechos, filaDim, serieDim, usables.map(v => v.id + v.agg).join(',')])
+    const orden = (a, b) => String(a).localeCompare(String(b), 'es', { numeric: true })
+    const todasSerie = dSerie ? [...new Set(hechos.map(h => claveDe(dSerie, h)).filter(k => k != null))].sort(orden) : ['_']
+    const seriesKeys = serieSel.length ? todasSerie.filter(k => serieSel.includes(k)) : todasSerie
+    return { filasM, seriesKeys, todasSerie, filasTodas: [...filasTodas].sort(orden) }
+  }, [hechos, filaDim, serieDim, filaSel, serieSel, usables.map(v => v.id + v.agg).join(',')])
 
   // Series dibujadas: o una por cada valor, o (si hay campo de serie) una por cada valor del campo.
   const recortadas = conSerie && tabla && tabla.seriesKeys.length * usables.length > MAX_SERIES ? tabla.seriesKeys.length : 0
@@ -423,7 +434,7 @@ export default function GraficaResumen({ filas, puntos = [] }) {
       const out = []
       tabla.seriesKeys.forEach((k, ki) => usables.forEach((u, vi) => {
         if (out.length >= MAX_SERIES) return
-        out.push({ i: out.length, key: k, m: u.m, agg: u.agg, eje: usables.length > 1 ? u.eje : 'L', color: PALETA_SER[ki % PALETA_SER.length], dash: vi, vi,
+        out.push({ i: out.length, key: k, m: u.m, agg: u.agg, eje: usables.length > 1 ? u.eje : 'L', color: PALETA_SER[tabla.todasSerie.indexOf(k) % PALETA_SER.length], dash: vi, vi,
           label: nombreClave(serieDim, k) + (usables.length > 1 ? ' · ' + u.m.txt : '') })
       }))
       return out
@@ -454,7 +465,7 @@ export default function GraficaResumen({ filas, puntos = [] }) {
     for (const [k, cel] of tabla.filasM) for (const [ks, hs] of cel) {
       const y = agrega(hs.map(h => leer(my.m, h)), my.m.soloSuma ? 'suma' : my.agg), x = agrega(hs.map(h => leer(mx.m, h)), mx.m.soloSuma ? 'suma' : mx.agg)
       if (y == null || x == null) continue
-      const i = tabla.seriesKeys.indexOf(ks)
+      const i = tabla.todasSerie.indexOf(ks)
       out.push({ k: k + '|' + ks, nombre: nombreClave(filaDim, k) + (conSerie ? ' · ' + nombreClave(serieDim, ks) : ''), x, y,
         color: conSerie ? PALETA_SER[i % 8] : (filaDim === 'piscina' && hs.length === 1 ? colorEstado(hs[0].r.p.estado || 'gris') : AZUL) })
     }
@@ -468,7 +479,7 @@ export default function GraficaResumen({ filas, puntos = [] }) {
 
   // ---- cambios con coherencia
   const ponerFila = id => {
-    setFilaDim(id)
+    setFilaDim(id); setFilaSel([])
     const t = dimDe(id)?.tiempo
     if (t) setTipo('lineas'); else if (tipo === 'lineas' && !ORDENADAS.has(id)) setTipo('barras')
     if (serieDim === id) setSerieDim(null)
@@ -478,11 +489,11 @@ export default function GraficaResumen({ filas, puntos = [] }) {
   const ponerTipo = t => {
     setTipo(t)
     if (t === 'lineas' && filaDim && !ORDENADAS.has(filaDim)) {
-      if (!serieDim) setSerieDim(filaDim)
-      setFilaDim('sem')
+      if (!serieDim) { setSerieDim(filaDim); setSerieSel(filaSel) }
+      setFilaDim('sem'); setFilaSel([])
     }
   }
-  const ponerSerie = id => { setSerieDim(id); if (id && dimDe(id).tiempo && tipo === 'barras') setTipo('lineas') }
+  const ponerSerie = id => { setSerieDim(id); setSerieSel([]); if (id && dimDe(id).tiempo && tipo === 'barras') setTipo('lineas') }
   const agregarValor = id => setVals(a => [...a, { id, agg: null, eje: null }])
   const cambiar = (i, cambio) => setVals(a => a.map((v, k) => (k === i ? { ...v, ...cambio } : v)))
 
@@ -503,11 +514,11 @@ export default function GraficaResumen({ filas, puntos = [] }) {
         </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px' }}>
           <Zona titulo="Filas" ayuda="¿Qué quieres comparar?">
-            {dFila && <ChipCampo txt={dFila.txt} color={NAVY} onQuitar={() => setFilaDim(null)} />}
+            {dFila && <ChipCampo txt={dFila.txt} color={NAVY} onQuitar={() => { setFilaDim(null); setFilaSel([]) }} />}
             <Menu etiqueta={dFila ? 'Cambiar' : '+ Elegir'} items={itemsFila} onElegir={ponerFila} destacado={!dFila} placeholder="Buscar: finca, laboratorio, semana…" />
           </Zona>
           <Zona titulo="Series (opcional)" ayuda="Parte cada fila en colores">
-            {dSerie && <ChipCampo txt={dSerie.txt} color={'#8A5BB5'} onQuitar={() => setSerieDim(null)} />}
+            {dSerie && <ChipCampo txt={dSerie.txt} color={'#8A5BB5'} onQuitar={() => { setSerieDim(null); setSerieSel([]) }} />}
             <Menu etiqueta={dSerie ? 'Cambiar' : '+ Agregar'} items={itemsSerie} onElegir={ponerSerie} placeholder="Buscar…" />
           </Zona>
           <Zona titulo="Valores" ayuda={`¿Qué quieres medir? (hasta ${MAX_VALORES})`}>
@@ -525,6 +536,9 @@ export default function GraficaResumen({ filas, puntos = [] }) {
           {tipo === 'barras' && dFila && !ORDENADAS.has(filaDim) && (
             <Campo t="Orden"><Opciones valor={orden} onCambio={setOrden} opciones={[['valor', 'Mayor a menor'], ['nombre', 'Por nombre']]} /></Campo>
           )}
+          {dFila && tabla && <Campo t="Mostrar solo (filas)"><Multi todas="Todas" opciones={tabla.filasTodas.map(k => ({ id: k, nombre: nombreClave(filaDim, k) }))} valor={filaSel} onCambio={setFilaSel} /></Campo>}
+          {dSerie && tabla && <Campo t={'Mostrar solo: ' + dSerie.txt.split(' (')[0].toLowerCase()}><Multi todas="Todas" opciones={tabla.todasSerie.map(k => ({ id: k, nombre: nombreClave(serieDim, k) }))} valor={serieSel} onCambio={setSerieSel} /></Campo>}
+          {tipo !== 'barras' && <Campo t="Etiquetas"><Opciones valor={etiquetas ? 'si' : 'no'} onCambio={v => setEtiquetas(v === 'si')} opciones={[['si', 'Con valores'], ['no', 'Sin valores']]} /></Campo>}
           <Campo t="Fincas"><Multi todas="Todas las fincas" opciones={fincas} valor={fincasSel} onCambio={setFincasSel} /></Campo>
           <Campo t="Estado"><Multi todas="Todos los estados" opciones={ESTADOS.map(e => ({ id: e[0], nombre: e[1] }))} valor={estadosSel} onCambio={setEstadosSel} /></Campo>
           <div style={{ fontSize: '12px', color: GRIS, marginLeft: 'auto', maxWidth: '380px', lineHeight: 1.4 }}>
@@ -547,7 +561,7 @@ export default function GraficaResumen({ filas, puntos = [] }) {
               {rs.length} {rs.length === 1 ? 'piscina' : 'piscinas'}
               {tiempo && ' · pesos de domingo, semana a semana'}
               {tipo !== 'puntos' && series.some(s => s.eje === 'R') && ' · hay dos escalas (eje der.)'}
-              {recortadas > 0 && ` · hay ${recortadas} series y solo se dibujan ${MAX_SERIES}: elige una finca en Fincas para verlas todas`}
+              {recortadas > 0 && ` · hay ${recortadas} series y solo se dibujan ${MAX_SERIES}: usa «Cuáles» para elegir las que quieres ver`}
               {conSerie && vals.length > 1 && tipo === 'lineas' && ' · línea continua = 1.er valor, rayas = los siguientes'}
               {tipo === 'barras' && filaDim === 'piscina' && series.length === 1 && ' · el color es el estado de la piscina'}
             </div>
@@ -555,8 +569,8 @@ export default function GraficaResumen({ filas, puntos = [] }) {
               usables.length < 2 ? <Vacio>Para los puntos agrega un <b style={{ fontWeight: 500 }}>segundo valor</b>: el primero va vertical y el segundo horizontal.</Vacio>
                 : puntosXY.length ? (
                   <>
-                    {conSerie && <Leyenda items={tabla.seriesKeys.slice(0, MAX_SERIES).map((k, i) => ({ color: PALETA_SER[i], txt: nombreClave(serieDim, k) }))} />}
-                    <Puntos datos={puntosXY} mx={usables[1].m} my={usables[0].m} />
+                    {conSerie && <Leyenda items={tabla.seriesKeys.slice(0, MAX_SERIES).map(k => ({ color: PALETA_SER[tabla.todasSerie.indexOf(k) % PALETA_SER.length], txt: nombreClave(serieDim, k) }))} />}
+                    <Puntos datos={puntosXY} mx={usables[1].m} my={usables[0].m} etiquetas={etiquetas} />
                     {!conSerie && filaDim === 'piscina' && (
                       <div style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', marginTop: '10px', fontSize: '12px', color: GRIS }}>
                         {ESTADOS.map(e => <span key={e[0]} style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}><i style={{ width: '9px', height: '9px', borderRadius: '50%', background: e[2], display: 'inline-block' }} />{e[1]}</span>)}
@@ -567,7 +581,7 @@ export default function GraficaResumen({ filas, puntos = [] }) {
             ) : !datos.length ? <Vacio>No hay datos de esto con lo que filtraste.</Vacio> : (
               <>
                 {(series.length > 1 || conSerie) && <Leyenda items={series.map(s => ({ color: s.color, txt: s.label, dash: tipo === 'lineas' ? s.dash : 0 }))} />}
-                {tipo === 'barras' ? <Barras filas={datos} series={series} /> : <Lineas claves={datos} lineas={lineas} series={series} />}
+                {tipo === 'barras' ? <Barras filas={datos} series={series} /> : <Lineas claves={datos} lineas={lineas} series={series} etiquetas={etiquetas} />}
               </>
             )}
             {tiempo && <div style={{ fontSize: '11.5px', color: GRIS, marginTop: '6px' }}>El teórico sale de lo que se escribe en Gramaje.</div>}
