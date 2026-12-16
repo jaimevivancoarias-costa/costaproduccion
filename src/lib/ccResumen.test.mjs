@@ -1,5 +1,5 @@
 // Pruebas del Resumen de producción: filtros, chips, fila y orden.
-import { aplicarFiltros, chipsDe, filaPiscina, ordenar, pesoSiembra, mesDe, sumaPorCiclo, nivelTolva, larvaViva } from './ccResumen.js'
+import { aplicarFiltros, chipsDe, filaPiscina, ordenar, pesoSiembra, mesDe, sumaPorCiclo, nivelTolva, larvaViva, crecimientosPorCiclo } from './ccResumen.js'
 
 let fallos = 0
 const ok = (cond, msg) => { if (cond) console.log('✓', msg); else { fallos++; console.error('✗', msg) } }
@@ -55,6 +55,13 @@ const sal = [{ tipo: 'transferencia', fecha: '2026-12-09', cantidad: 1330030 }, 
 ok(larvaViva(2557750, sal, '2026-12-06') === 2557750, 'sin peso posterior a la transferencia no se descuenta')
 ok(larvaViva(2557750, sal, '2026-12-13') === 1227720, 'con peso posterior se descuenta lo que salió')
 ok(larvaViva(2557750, sal, null) === 2557750 && larvaViva(1000, [{ tipo: 'transferencia', fecha: '2026-12-01', cantidad: 5000 }], '2026-12-06') === 1000, 'sin peso o salida imposible: queda el total')
+
+const mu = (fecha, peso) => ({ ciclo_id: 'c1', piscina_id: 'p1', fecha, peso_gramos: peso })
+const cr = crecimientosPorCiclo([mu('2026-11-22', 10), mu('2026-11-29', 13), mu('2026-12-06', 17), mu('2026-12-09', 18.5), mu('2026-12-13', 20)],
+  [{ ciclo_id: 'c1', piscina_id: 'p1', entrada: '2026-11-01', peso_entrada: 0.5, ancla_muestreo: false }]).c1
+ok(Math.abs(cr.ultSem - 3) < 1e-9 && Math.abs(cr.isp2 - 3.5) < 1e-9 && Math.abs(cr.isp - 10 / 3) < 1e-9, 'ISP: última semana, 2 últimas y promedio, solo con domingos')
+ok(Math.abs(cr.diario - 19.5 / 42) < 1e-9, 'crecimiento diario = (último peso − peso de entrada) ÷ días')
+ok(crecimientosPorCiclo([mu('2026-12-09', 18)], [{ ciclo_id: 'c1', piscina_id: 'p1', entrada: '2026-11-01' }]).c1.isp == null, 'sin dos domingos no hay ISP')
 
 if (fallos) { console.error(`\n${fallos} prueba(s) fallaron`); process.exit(1) }
 console.log('\nResumen de producción: todas las pruebas pasan')

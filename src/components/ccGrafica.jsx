@@ -22,6 +22,12 @@ export const MEDIDAS = [
   { id: 'desvpct', txt: 'Peso vs curva (%)', d: 0, u: '%', signo: true, get: r => (num(r.p.desv_pct) != null ? num(r.p.desv_pct) * 100 : null), agg: 'prom' },
   { id: 'desemp', txt: 'Desempeño (% de lo esperado)', d: 0, u: '%', get: r => (num(r.p.desemp) != null ? num(r.p.desemp) * 100 : null), agg: 'prom' },
   { id: 'crec', txt: 'Crecimiento semanal (g)', d: 1, u: ' g', get: r => num(r.f.incSem), agg: 'prom' },
+  { id: 'ultsem', txt: 'Crec. sem (g/sem, última semana)', d: 1, u: ' g', get: r => num(r.crec?.ultSem), agg: 'prom' },
+  { id: 'isp2', txt: 'ISP 2 sem (g/sem)', d: 1, u: ' g', get: r => num(r.crec?.isp2), agg: 'prom' },
+  { id: 'isp', txt: 'ISP prom. (g/sem, todo el cultivo)', d: 1, u: ' g', get: r => num(r.crec?.isp), agg: 'prom' },
+  { id: 'diario', txt: 'Crec. diario (g/día)', d: 2, u: ' g', get: r => num(r.crec?.diario), agg: 'prom' },
+  { id: 'teo', txt: 'Peso teórico (g)', d: 1, u: ' g', get: r => num(r.f.teorico), agg: 'prom' },
+  { id: 'teodif', txt: 'Peso − teórico (g)', d: 1, u: ' g', signo: true, get: r => num(r.f.teoDif), agg: 'prom' },
   { id: 'dias', txt: 'Días de cultivo', d: 0, u: ' d', get: r => num(r.p.dias), agg: 'prom' },
   { id: 'bio', txt: 'Biomasa estimada (lb)', d: 0, u: ' lb', get: r => num(r.f.bio), agg: 'suma' },
   { id: 'lbha', txt: 'Libras por hectárea', d: 0, u: ' lb/ha', get: r => num(r.f.lbHa), agg: 'prom' },
@@ -113,29 +119,44 @@ function escala(min, max, n = 5) {
   return { a, b, ticks }
 }
 
-function Barras({ datos, m, colorDe }) {
-  const W = 940, izq = 210, der = 120, alto = 30
-  const H = datos.length * alto + 34
-  const vals = datos.map(d => d.v), min = Math.min(0, ...vals), max = Math.max(0, ...vals)
-  const { a, b, ticks } = escala(min, max, 5)
-  const x = v => izq + (v - a) / (b - a) * (W - izq - der)
+const PALETA = [AZUL, '#2E9C8A', '#C98A2B']
+
+// Una columna de barras por cada medida (cada una con su propia escala), una fila por grupo.
+function Barras({ filas, ms, colorDe }) {
+  const W = 940, izq = 200, alto = 30, enc = ms.length > 1 ? 26 : 0
+  const H = filas.length * alto + 34 + enc
+  const ancho = (W - izq) / ms.length
   return (
     <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto', display: 'block' }} role="img">
-      {ticks.map(t => (
-        <g key={t}>
-          <line x1={x(t)} x2={x(t)} y1={0} y2={H - 26} stroke={t === 0 ? '#b9c6d2' : '#eef3f7'} />
-          <text x={x(t)} y={H - 10} textAnchor="middle" fontSize="11" fill={GRIS}>{nd(t, m.d > 1 ? 1 : Math.abs(t) < 10 && m.d ? 1 : 0)}</text>
-        </g>
+      {filas.map((d, i) => (
+        <text key={'n' + d.k} x={izq - 10} y={enc + i * alto + 19} textAnchor="end" fontSize="12.5" fill={NAVY}>{d.nombre.length > 28 ? d.nombre.slice(0, 27) + '…' : d.nombre}</text>
       ))}
-      {datos.map((d, i) => {
-        const y = i * alto + 5
-        const x0 = x(Math.min(0, d.v)), x1 = x(Math.max(0, d.v))
+      {ms.map((m, j) => {
+        const x0 = izq + j * ancho, aw = ancho - (ms.length > 1 ? 56 : 112)
+        const vals = filas.map(d => d.v[j]).filter(v => v != null)
+        const { a, b, ticks } = escala(Math.min(0, ...vals), Math.max(0, ...vals), ms.length > 2 ? 3 : 5)
+        const X = v => x0 + (v - a) / (b - a) * aw
         return (
-          <g key={d.k}>
-            <title>{`${d.nombre}: ${fmt(m, d.v)} · ${d.n} ${d.n === 1 ? 'piscina' : 'piscinas'}`}</title>
-            <text x={izq - 10} y={y + 14} textAnchor="end" fontSize="12.5" fill={NAVY}>{d.nombre.length > 30 ? d.nombre.slice(0, 29) + '…' : d.nombre}</text>
-            <rect x={x0} y={y} width={Math.max(2, x1 - x0)} height={20} rx={5} fill={colorDe(d)} />
-            <text x={x1 + 8} y={y + 14} fontSize="12.5" fill={NAVY} fontWeight="500">{fmt(m, d.v)}{d.n > 1 ? <tspan fill={GRIS} fontWeight="400" fontSize="11"> · {d.n}</tspan> : null}</text>
+          <g key={m.id}>
+            {ms.length > 1 && <text x={x0} y={14} fontSize="12" fontWeight="600" fill={PALETA[j % 3]}>{m.txt.length > 30 ? m.txt.slice(0, 29) + '…' : m.txt}</text>}
+            {ticks.map(t => (
+              <g key={t}>
+                <line x1={X(t)} x2={X(t)} y1={enc} y2={H - 26} stroke={t === 0 ? '#b9c6d2' : '#eef3f7'} />
+                <text x={X(t)} y={H - 10} textAnchor="middle" fontSize="11" fill={GRIS}>{nd(t, Math.abs(t) < 10 && m.d ? 1 : 0)}</text>
+              </g>
+            ))}
+            {filas.map((d, i) => {
+              const v = d.v[j], y = enc + i * alto + 5
+              if (v == null) return <text key={d.k} x={X(0) + 6} y={y + 14} fontSize="12" fill="#c9d3dc">—</text>
+              const xa = X(Math.min(0, v)), xb = X(Math.max(0, v))
+              return (
+                <g key={d.k}>
+                  <title>{`${d.nombre} · ${m.txt}: ${fmt(m, v)} · ${d.n} ${d.n === 1 ? 'piscina' : 'piscinas'}`}</title>
+                  <rect x={xa} y={y} width={Math.max(2, xb - xa)} height={20} rx={5} fill={ms.length > 1 ? PALETA[j % 3] : colorDe(d)} />
+                  <text x={xb + 7} y={y + 14} fontSize="12" fill={NAVY} fontWeight="500">{fmt(m, v)}{j === 0 && d.n > 1 && ms.length === 1 ? <tspan fill={GRIS} fontWeight="400" fontSize="11"> · {d.n}</tspan> : null}</text>
+                </g>
+              )
+            })}
           </g>
         )
       })}
@@ -170,7 +191,7 @@ function Puntos({ datos, mx, my }) {
 
 export default function GraficaResumen({ filas }) {
   const [tipo, setTipo] = useState('barras')
-  const [y, setY] = useState('peso')
+  const [ys, setYs] = useState(['peso'])
   const [xm, setXm] = useState('dias')
   const [grupo, setGrupo] = useState('finca')
   const [agg, setAgg] = useState('prom')
@@ -181,30 +202,33 @@ export default function GraficaResumen({ filas }) {
   const fincas = useMemo(() => [...new Map(filas.map(r => [r.p.finca_id, { id: r.p.finca_id, nombre: r.p.finca }])).values()].sort((a, b) => a.nombre.localeCompare(b.nombre)), [filas])
   const rs = useMemo(() => filas.filter(r => (!fincasSel.length || fincasSel.includes(r.p.finca_id)) && (!estadosSel.length || estadosSel.includes(r.p.estado || 'gris'))), [filas, fincasSel, estadosSel])
 
-  const my = medida(y), mx = medida(xm)
+  const y = ys[0]
+  const mss = ys.map(medida)
+  const my = mss[0], mx = medida(xm)
   const gdef = GRUPOS.find(g => g[0] === grupo)
-  const aggUso = my.soloSuma ? 'suma' : agg
 
-  // Una fila del gráfico por grupo.
+  // Una fila del gráfico por grupo; v = un valor por cada medida elegida.
+  const aggDe = m => (m.soloSuma ? 'suma' : agg)
   const grupos = useMemo(() => {
     const m = new Map()
     for (const r of rs) { const k = gdef[2](r); if (!m.has(k)) m.set(k, []); m.get(k).push(r) }
     return [...m.entries()].map(([k, g]) => ({
-      k, nombre: grupo === 'mes' ? nombreMes(k) : k, n: g.length, rs: g,
-      v: agrega(g.map(my.get), aggUso),
-      x: agrega(g.map(mx.get), mx.soloSuma ? 'suma' : (agg === 'suma' && !mx.soloSuma && mx.agg !== 'suma' ? 'prom' : agg)),
+      k, nombre: grupo === 'mes' ? nombreMes(k) : k, n: g.length,
+      v: mss.map(me => agrega(g.map(me.get), aggDe(me))),
+      x: agrega(g.map(mx.get), mx.soloSuma ? 'suma' : agg),
       estado: g.length === 1 ? (g[0].p.estado || 'gris') : null,
     }))
-  }, [rs, grupo, y, xm, aggUso, agg])
+  }, [rs, grupo, ys.join(','), xm, agg])
 
   const barras = useMemo(() => {
-    const d = grupos.filter(g => g.v != null)
-    return d.sort((a, b) => grupo === 'mes' ? a.k.localeCompare(b.k) : orden === 'nombre' ? a.nombre.localeCompare(b.nombre, 'es', { numeric: true }) : b.v - a.v)
+    const d = grupos.filter(g => g.v.some(v => v != null))
+    return d.sort((a, b) => grupo === 'mes' ? a.k.localeCompare(b.k) : orden === 'nombre' ? a.nombre.localeCompare(b.nombre, 'es', { numeric: true }) : (b.v[0] ?? -Infinity) - (a.v[0] ?? -Infinity))
   }, [grupos, grupo, orden])
-  const puntos = useMemo(() => grupos.filter(g => g.v != null && g.x != null).map(g => ({ k: g.k, nombre: g.nombre, x: g.x, y: g.v, color: g.estado ? colorEstado(g.estado) : AZUL })), [grupos])
+  const puntos = useMemo(() => grupos.filter(g => g.v[0] != null && g.x != null).map(g => ({ k: g.k, nombre: g.nombre, x: g.x, y: g.v[0], color: g.estado ? colorEstado(g.estado) : AZUL })), [grupos])
 
+  const porQue = gdef[1].toLowerCase().replace(' (una por una)', '')
   const titulo = tipo === 'barras'
-    ? `${my.soloSuma ? 'Número de piscinas' : `${AGG[aggUso]} de ${my.txt.toLowerCase()}`} por ${gdef[1].toLowerCase().replace(' (una por una)', '')}`
+    ? (mss.length > 1 ? `${mss.map(m => m.txt).join(' · ')} por ${porQue}` : `${my.soloSuma ? 'Número de piscinas' : `${AGG[aggDe(my)]} de ${my.txt.toLowerCase()}`} por ${porQue}`)
     : `${my.txt} contra ${mx.txt.toLowerCase()}`
 
   return (
@@ -213,7 +237,17 @@ export default function GraficaResumen({ filas }) {
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '14px 18px', alignItems: 'flex-end' }}>
           <Campo t="Tipo de gráfica"><Opciones valor={tipo} onCambio={setTipo} opciones={[['barras', 'Barras'], ['puntos', 'Puntos']]} /></Campo>
           <Campo t={tipo === 'barras' ? 'Qué medir' : 'Eje vertical'}>
-            <select value={y} onChange={e => setY(e.target.value)} style={sel}>{MEDIDAS.map(m => <option key={m.id} value={m.id}>{m.txt}</option>)}</select>
+            <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
+              {(tipo === 'barras' ? ys : ys.slice(0, 1)).map((id, i) => (
+                <span key={i} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                  <select value={id} onChange={e => setYs(a => a.map((v, k) => (k === i ? e.target.value : v)))} style={sel}>{MEDIDAS.map(m => <option key={m.id} value={m.id}>{m.txt}</option>)}</select>
+                  {tipo === 'barras' && ys.length > 1 && <button type="button" title="Quitar esta medida" onClick={() => setYs(a => a.filter((_, k) => k !== i))} style={{ border: 'none', background: 'none', color: GRIS, cursor: 'pointer', fontSize: '16px', padding: '0 2px' }}>×</button>}
+                </span>
+              ))}
+              {tipo === 'barras' && ys.length < 3 && (
+                <button type="button" onClick={() => setYs(a => [...a, MEDIDAS.find(m => !a.includes(m.id)).id])} style={{ ...sel, cursor: 'pointer', color: AZUL, borderStyle: 'dashed' }}>+ Agregar otra medida</button>
+              )}
+            </div>
           </Campo>
           {tipo === 'puntos' && (
             <Campo t="Eje horizontal">
@@ -223,7 +257,7 @@ export default function GraficaResumen({ filas }) {
           <Campo t={tipo === 'barras' ? 'Agrupar por' : 'Un punto por'}>
             <select value={grupo} onChange={e => setGrupo(e.target.value)} style={sel}>{GRUPOS.map(g => <option key={g[0]} value={g[0]}>{g[1]}</option>)}</select>
           </Campo>
-          {grupo !== 'piscina' && !my.soloSuma && (
+          {grupo !== 'piscina' && mss.some(m => !m.soloSuma) && (
             <Campo t="Cómo juntar"><select value={agg} onChange={e => setAgg(e.target.value)} style={sel}>{Object.entries(AGG).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></Campo>
           )}
           {tipo === 'barras' && grupo !== 'mes' && (
@@ -244,10 +278,11 @@ export default function GraficaResumen({ filas }) {
         <div style={{ fontSize: '12px', color: GRIS, marginBottom: '14px' }}>
           {rs.length} {rs.length === 1 ? 'piscina' : 'piscinas'}
           {tipo === 'puntos' && ' · el color del punto es el estado de la piscina cuando es una sola'}
-          {tipo === 'barras' && grupo === 'piscina' && ' · el color es el estado de la piscina'}
+          {tipo === 'barras' && grupo === 'piscina' && mss.length === 1 && ' · el color es el estado de la piscina'}
+          {tipo === 'barras' && mss.length > 1 && ' · cada medida tiene su propia escala'}
         </div>
         {tipo === 'barras' && (barras.length
-          ? <Barras datos={barras} m={my} colorDe={d => (d.estado ? colorEstado(d.estado) : AZUL)} />
+          ? <Barras filas={barras} ms={mss} colorDe={d => (d.estado ? colorEstado(d.estado) : AZUL)} />
           : <div style={{ color: GRIS, fontSize: '13px', padding: '30px 0', textAlign: 'center' }}>No hay datos de esta medida con lo que filtraste.</div>)}
         {tipo === 'puntos' && (puntos.length
           ? <Puntos datos={puntos} mx={mx} my={my} />
