@@ -1842,7 +1842,7 @@ export default function Inventario({ finca, esJefe, esJefeGlobal, abrirIngresos,
                    opciones={[['compra', 'Como se compra'], ['aplica', 'Como se aplica']]} />
             </>
           )}
-          {vista === 'saldo' && filas.filter(f => coincide(f.insumo) && esSinInvFila(f)).length > 0 && (
+          {vista === 'saldo' && (filas.filter(f => coincide(f.insumo) && esSinInvFila(f)).length > 0 || selProd.length > 0) && (
             <GhostBtn on={verSinInv} onClick={() => setVerSinInv(v => !v)}>
               {verSinInv ? 'Ocultar sin inventario' : `Sin inventario (${filas.filter(f => coincide(f.insumo) && esSinInvFila(f)).length})`}
             </GhostBtn>
@@ -2855,7 +2855,8 @@ export default function Inventario({ finca, esJefe, esJefeGlobal, abrirIngresos,
               <Fila anchos={ANCHOS_SALDO_JEFE} total>
                 <Celda fuerte>Total</Celda>
                 <Celda /><Celda /><Celda />
-                <Celda derecha fuerte>{dinero(valorBodega)}</Celda>
+                {/* Con filtro, el total suma solo lo que se ve. */}
+                <Celda derecha fuerte>{dinero((busq || selProd.length) ? saldos.filter(s => coincide(s.insumo)).reduce((t, s) => t + Number(valorFifo[s.insumo_id] || 0), 0) : valorBodega)}</Celda>
                 <Celda />
               </Fila>
             )}
