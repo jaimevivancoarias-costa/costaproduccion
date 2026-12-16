@@ -50,6 +50,7 @@ export default function CentroControl({ onAbrirFinca }) {
   const [error, setError] = useState(null)
   const [hora, setHora] = useState(null)
   const [f, setF] = useState(FILTROS_VACIOS)
+  const [fechaVer, setFechaVer] = useState(null)     // null = hoy; si no, el resumen como estaba ese día
   const [modo, setModo] = useState('finca')          // 'finca' | 'todas' | 'grafica'
   const [alerta, setAlerta] = useState('atrasadas')
   const [abiertas, setAbiertas] = useState({})        // fincas desplegadas
@@ -72,21 +73,22 @@ export default function CentroControl({ onAbrirFinca }) {
     let vivo = true
     ;(async () => {
       const db = supabase.schema('produccion')
+      const hoyV = fechaVer || hoyISO()
       const [a, b, c, x, sem, pc, par, cq, mf, mi] = await Promise.all([
-        db.rpc('fn_cc_piscinas', { p_finca: null }),
+        db.rpc('fn_cc_piscinas_al', { p_finca: null, p_fecha: hoyV }),
         db.rpc('fn_cc_fca_cerrados', { p_finca: null, p_desde: sumarDias(hoyISO(), -180) }),
-        db.rpc('fn_cc_plata', { p_finca: null }),
-        db.rpc('fn_cc_extra', { p_finca: null }),
+        db.rpc('fn_cc_plata_al', { p_finca: null, p_fecha: hoyV }),
+        db.rpc('fn_cc_extra_al', { p_finca: null, p_fecha: hoyV }),
         // Alimento de los 7 días hasta ayer (hoy no cuenta), igual que Estimación.
         traerTodo(() => db.from('alimentacion').select('ciclo_id, libras').eq('sin_alimentacion', false)
-          .gte('fecha', sumarDias(hoyISO(), -7)).lte('fecha', sumarDias(hoyISO(), -1)).order('id')),
+          .gte('fecha', sumarDias(hoyV, -7)).lte('fecha', sumarDias(hoyV, -1)).order('id')),
         db.from('precio_camaron').select('tipo, orden, precio').order('orden'),
         db.from('parametro').select('clave, valor').in('clave', ['rend_entero', 'rend_cola', 'cv_talla']),
         db.from('cuadro_mes').select('finca_id, anio, mes, hadia_total, hadia_real'),
         db.from('meta_finca').select('finca_id, meta_g'),
         // Pesos recientes, para la columna del miércoles.
         traerTodo(() => db.from('muestreo').select('ciclo_id, piscina_id, fecha, peso_gramos')
-          .gte('fecha', sumarDias(hoyISO(), -10)).order('id')),
+          .gte('fecha', sumarDias(hoyV, -10)).lte('fecha', hoyV).order('id')),
       ])
       if (!vivo) return
       if (a.error) { setError(a.error.message); setPisc([]); return }
@@ -108,10 +110,14 @@ export default function CentroControl({ onAbrirFinca }) {
         traerTodo(() => db.from('gramaje_teorico').select('piscina_id, fecha, peso_teorico').in('piscina_id', pids).gte('fecha', desdeTeo).order('fecha')),
       ]) : [{}, {}, {}, {}, {}]
       if (!vivo) return
-      setCrecDe(crecimientosPorCiclo(ser.data, a.data))
-      setSerieRaw({ pesos: ser.data || [], teo: teo.data || [] })
+      // Si se mira un día pasado, solo cuenta lo que ya existía ese día.
+      const hasta = f => !fechaVer || !f || f <= fechaVer
+      const serV = (ser.data || []).filter(m => hasta(m.fecha)), teoV = (teo.data || []).filter(m => hasta(m.fecha))
+      const enV = (en.data || []).filter(d => hasta(d.evento?.fecha)), saV = (sa.data || []).filter(e => hasta(e.fecha))
+      setCrecDe(crecimientosPorCiclo(serV, a.data))
+      setSerieRaw({ pesos: serV, teo: teoV })
       setMovDe({
-        mov: movimientosPorCiclo(en.data, sa.data),
+        mov: movimientosPorCiclo(enV, saV),
         origen: Object.fromEntries((ci.data || []).map(c => [c.id, { siembra: c.fecha_siembra, lab: c.laboratorio?.nombre || null }])),
       })
       setCiclos(b.data || [])
@@ -123,7 +129,7 @@ export default function CentroControl({ onAbrirFinca }) {
       setHora(new Date())
     })()
     return () => { vivo = false }
-  }, [recarga])
+  }, [recarga, fechaVer])
 
   const dDe = useMemo(() => {
     const m = {}, peso = Object.fromEntries((pisc || []).map(p => [p.ciclo_id, p.fecha_peso]))
@@ -134,12 +140,12 @@ export default function CentroControl({ onAbrirFinca }) {
   const fca = useMemo(() => fcaPorFinca(ciclos), [ciclos])
   // Plata por piscina (biomasa por consumo + precios + ha·día REAL), clave = ciclo_id.
   const plata = useMemo(() => {
-    const out = {}, hoy = hoyISO(), hd = {}
+    const out = {}, hoy = fechaVer || hoyISO(), hd = {}
     // ha·día por finca, igual que Estimación (Cuadro del mes o promedio de meses, real/total).
     const deFinca = fid => hd[fid] !== undefined ? hd[fid] : (hd[fid] = haDiaCuadro(cuadro.filter(r => r.finca_id === fid), prefsCosto(fid)))
     for (const p of (pisc || [])) { const r = plataPiscina({ p, d: dDe[p.ciclo_id], nombreFinca: p.finca, precioOpts, hoy, haDiaCuadro: deFinca(p.finca_id) }); if (r) out[p.ciclo_id] = r }
     return out
-  }, [pisc, dDe, precioOpts, cuadro])
+  }, [pisc, dDe, precioOpts, cuadro, fechaVer])
   // Fila resumen de Estimación por piscina.
   const filaDe = useMemo(() => {
     const out = {}
@@ -205,8 +211,15 @@ export default function CentroControl({ onAbrirFinca }) {
         <div>
           <h2 style={{ fontSize: '19px', fontWeight: 500, margin: '0 0 2px', color: NAVY }}>Resumen de producción</h2>
           <p style={{ fontSize: '12.5px', color: GRIS, margin: 0 }}>
-            {opciones.fincas.length} fincas · {pisc.length} piscinas en engorde{hora ? ` · actualizado ${hora.toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' })}` : ''}
+            {opciones.fincas.length} fincas · {pisc.length} piscinas en engorde{fechaVer ? ` · como estaba el ${fechaVer.slice(8, 10)}/${fechaVer.slice(5, 7)}/${fechaVer.slice(0, 4)}` : hora ? ` · actualizado ${hora.toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' })}` : ''}
           </p>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginTop: '8px' }}>
+            <span style={{ fontSize: '12px', color: GRIS }}>Ver el resumen de:</span>
+            {[['Hoy', null], ['Hace 1 semana', sumarDias(hoyISO(), -7)], ['Hace 2 semanas', sumarDias(hoyISO(), -14)]].map(([t, v]) => (
+              <button key={t} onClick={() => setFechaVer(v)} style={{ padding: '5px 12px', fontSize: '12.5px', fontFamily: 'inherit', borderRadius: '999px', cursor: 'pointer', border: '0.5px solid ' + BORDE, background: fechaVer === v ? NAVY : 'white', color: fechaVer === v ? 'white' : GRIS }}>{t}</button>
+            ))}
+            <input type="date" value={fechaVer || ''} max={sumarDias(hoyISO(), -1)} onChange={e => setFechaVer(e.target.value || null)} title="Elegir otro día" style={{ padding: '4px 8px', fontSize: '12.5px', fontFamily: 'inherit', border: '0.5px solid ' + BORDE, borderRadius: '8px', color: NAVY, background: 'white' }} />
+          </div>
         </div>
         <span role="tablist" style={{ display: 'inline-flex', border: '0.5px solid ' + BORDE, borderRadius: '9px', overflow: 'hidden', background: 'white' }}>
           {[['finca', 'Por finca'], ['todas', 'Todas las piscinas'], ['grafica', 'Gráfica']].map(([id, txt]) => (
@@ -214,6 +227,12 @@ export default function CentroControl({ onAbrirFinca }) {
           ))}
         </span>
       </div>
+      {fechaVer && (
+        <div style={{ display: 'flex', gap: '10px', alignItems: 'center', background: '#EAF2FB', border: '0.5px solid #c5d9ee', borderRadius: '10px', padding: '9px 14px', marginBottom: '12px', fontSize: '12.5px', color: '#1d4a7a', lineHeight: 1.5 }}>
+          <span style={{ flex: 1 }}><b style={{ fontWeight: 500 }}>Estás viendo el {fechaVer.slice(8, 10)}/{fechaVer.slice(5, 7)}/{fechaVer.slice(0, 4)}.</b> Es solo para consultar: pesos, alimento, estados y alertas como estaban ese día. Las tolvas, el tipo de alimento por piscina y los precios son los de hoy.</span>
+          <button onClick={() => setFechaVer(null)} style={{ padding: '5px 12px', fontSize: '12.5px', fontFamily: 'inherit', borderRadius: '8px', cursor: 'pointer', border: 'none', background: AZUL, color: 'white' }}>Volver a hoy</button>
+        </div>
+      )}
       {error && <div style={{ ...card, color: ROJO, marginBottom: '12px' }}>No se pudo cargar: {error}</div>}
       {/* Aviso al jefe: piscinas sin tolvas cargadas (sin eso no sale lb por tolva ni capacidad). */}
       {(() => {
