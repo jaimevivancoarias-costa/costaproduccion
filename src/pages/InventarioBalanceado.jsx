@@ -1532,12 +1532,12 @@ export default function InventarioBalanceado({ finca, esJefe, esJefeGlobal, abri
         <>
           <div style={{ display: 'flex', gap: '10px', marginBottom: '18px', flexWrap: 'wrap', alignItems: 'center' }}>
             <Seg valor={vista} onCambio={setVista} opciones={[['saldo', 'Cuánto hay'], ['movimientos', 'Qué se movió']]} />
-            {vista === 'saldo' && nSinInv > 0 && (
+            {vista === 'saldo' && (nSinInv > 0 || selProd.length > 0) && (
               <GhostBtn on={verSinInv} onClick={() => setVerSinInv(v => !v)}>
                 {verSinInv ? 'Ocultar sin inventario' : `Sin inventario (${nSinInv})`}
               </GhostBtn>
             )}
-            {vista === 'movimientos' && nSinInvMov > 0 && (
+            {vista === 'movimientos' && (nSinInvMov > 0 || selProd.length > 0) && (
               <GhostBtn on={verSinInv} onClick={() => setVerSinInv(v => !v)}>
                 {verSinInv ? 'Ocultar sin inventario' : `Sin inventario (${nSinInvMov})`}
               </GhostBtn>
