@@ -66,10 +66,11 @@ export function BuscadorFiltro({ value, onChange, opciones, placeholder, minWidt
         : <span style={{ position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)', color: '#9fb0bf', fontSize: '10px', pointerEvents: 'none' }}>▾</span>}
       {open && lista.length > 0 && (
         <div style={{ position: 'absolute', top: 'calc(100% + 5px)', left: 0, right: 0, background: '#fff', border: '0.5px solid ' + BORDE, borderRadius: '11px', boxShadow: '0 8px 28px rgba(2,40,71,.16)', maxHeight: '300px', overflow: 'auto', zIndex: 40, padding: '5px' }}>
-          {multi && sel.length > 0 && (
+          {/* Siempre visible en modo varios: así la lista no se corre al marcar el primero. */}
+          {multi && (
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 11px 8px', fontSize: '12px', color: GRIS, borderBottom: '0.5px solid ' + BORDE, marginBottom: '4px' }}>
-              <span>{sel.length} seleccionado{sel.length > 1 ? 's' : ''}</span>
-              <button onMouseDown={e => { e.preventDefault(); onSeleccion([]) }} style={{ background: 'none', border: 'none', cursor: 'pointer', color: AZUL, fontFamily: 'inherit', fontSize: '12px', padding: 0 }}>Limpiar</button>
+              <span>{sel.length ? `${sel.length} seleccionado${sel.length > 1 ? 's' : ''}` : 'Puedes marcar varios'}</span>
+              <button onMouseDown={e => { e.preventDefault(); onSeleccion([]) }} style={{ background: 'none', border: 'none', cursor: 'pointer', color: AZUL, fontFamily: 'inherit', fontSize: '12px', padding: 0, visibility: sel.length ? 'visible' : 'hidden' }}>Limpiar</button>
             </div>
           )}
           {lista.map(o => {
