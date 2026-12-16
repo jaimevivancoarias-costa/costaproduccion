@@ -48,7 +48,9 @@ export default function InventarioBalanceado({ finca, esJefe, esJefeGlobal, abri
   // Al entrar a "Qué se movió" siempre arranca Por conteo, en el último conteo.
   useEffect(() => { if (vista === 'movimientos') { setModoMov('conteo'); setPeriodoSel(0) } }, [vista])
   const [busq, setBusq] = useState('')
-  const coincide = nom => !busq || String(nom).toLowerCase().includes(busq.toLowerCase())
+  const [selProd, setSelProd] = useState([])   // varios productos marcados en el filtro
+  // Con productos marcados, se ven SOLO esos (el texto solo busca en la lista).
+  const coincide = nom => selProd.length ? selProd.includes(nom) : (!busq || String(nom).toLowerCase().includes(busq.toLowerCase()))
   const [alDia, setAlDia] = useState(hoyISO())
   const [desde, setDesde] = useState(primeroDelMes(hoyISO()))
   const [hasta, setHasta] = useState(hoyISO())
@@ -1540,7 +1542,7 @@ export default function InventarioBalanceado({ finca, esJefe, esJefeGlobal, abri
                 {verSinInv ? 'Ocultar sin inventario' : `Sin inventario (${nSinInvMov})`}
               </GhostBtn>
             )}
-            <BuscadorFiltro value={busq} onChange={setBusq}
+            <BuscadorFiltro value={busq} onChange={setBusq} seleccion={selProd} onSeleccion={setSelProd}
               opciones={[...new Set(saldos.map(s => s.producto))].sort()}
               placeholder="Buscar balanceado…" />
             {vista === 'saldo' ? (
