@@ -921,7 +921,7 @@ export default function Diesel({ finca, esJefe, esJefeGlobal, soloLectura, onCam
                     ])}
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', maxWidth: '620px', marginTop: '7px', paddingTop: '7px', borderTop: '0.5px solid ' + BORDE, fontSize: '11.5px', color: '#9fb0bf' }}>
-                    <span>{miles(ing)} gal en total{Number(ing) > 0 && <> · precio promedio <b style={{ fontWeight: 600, color: GRIS }}>{precio6(valIng / ing)}/gal</b></>}</span>
+                    <span>{miles(ing)} gal en total{Number(ing) > 0 && <> · precio promedio <b style={{ fontWeight: 600, color: GRIS }}>{'$' + (valIng / ing).toLocaleString('es-EC', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}/gal</b></>}</span>
                     <span style={{ fontWeight: 600, color: GRIS }}>{dineroLimpio(valIng)}</span>
                   </div>
                 </div>
@@ -938,7 +938,7 @@ export default function Diesel({ finca, esJefe, esJefeGlobal, soloLectura, onCam
                     ])}
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', maxWidth: '560px', marginTop: '7px', paddingTop: '7px', borderTop: '0.5px solid ' + BORDE, fontSize: '11.5px', color: '#9fb0bf' }}>
-                    <span>{miles(con)} gal en total{Number(con) > 0 && <> · precio promedio <b style={{ fontWeight: 600, color: GRIS }}>{precio6(valCon / con)}/gal</b></>}</span>
+                    <span>{miles(con)} gal en total{Number(con) > 0 && <> · precio promedio <b style={{ fontWeight: 600, color: GRIS }}>{'$' + (valCon / con).toLocaleString('es-EC', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}/gal</b></>}</span>
                     <span style={{ fontWeight: 600, color: GRIS }}>{dineroLimpio(valCon)}</span>
                   </div>
                 </div>
