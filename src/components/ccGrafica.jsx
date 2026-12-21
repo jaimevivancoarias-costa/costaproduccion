@@ -88,6 +88,9 @@ export const VALORES = [
   ...['100%', '90%', '80%'].map((p, i) => fE('bio' + i, `Biomasa total al ${p} (lb)`, 'Biomasa', 0, ' lb', r => (r.f.bio ? r.f.bio * [1, 0.9, 0.8][i] : null), { agg: 'suma' })),
   // FCA
   ...x3('fca', 'FCA', 'FCA', 2, '', 'fca').map(m => ({ ...m, fam: 'fca' })),
+  // Sobrevivencia y costo
+  ...['100%', '90%', '80%'].map((p, i) => fE('sob' + i, `Sobrevivencia al ${p} (%)`, 'Sobrevivencia', 0, '%', r => (r.f.sob != null ? r.f.sob * [1, 0.9, 0.8][i] * 100 : null))),
+  ...['100%', '90%', '80%'].map((p, i) => fE('costolb' + i, `Costo por libra al ${p} ($/lb)`, 'Costo', 2, '', r => num(r.f[['costoLb', 'costoLb90', 'costoLb80'][i]]), { fam: '$', dinero: true })),
   // Tolvas
   fE('tolvas', 'N° de tolvas', 'Tolvas', 0, '', r => num(r.f.tolvas), { agg: 'suma' }),
   ...['100%', '90%', '80%'].map((p, i) => fE('biotolva' + i, `Biomasa por tolva al ${p} (lb)`, 'Tolvas', 0, ' lb', r => num(r.f[['bioTolva', 'bioTolva90', 'bioTolva80'][i]]))),
@@ -371,7 +374,7 @@ const Vacio = ({ children }) => (
 )
 
 // ---------------------------------------------------------------- Componente
-export default function GraficaResumen({ filas, puntos = [] }) {
+export default function GraficaResumen({ filas, puntos = [], sinDinero = false }) {
   const [filaDim, setFilaDim] = useState('finca')
   const [serieDim, setSerieDim] = useState(null)
   const [vals, setVals] = useState([])                    // [{ id, agg, eje }]
@@ -499,7 +502,7 @@ export default function GraficaResumen({ filas, puntos = [] }) {
 
   const itemsFila = DIMENSIONES.map(d => ({ id: d.id, txt: d.txt, grupo: d.grupo, apagado: d.id === serieDim }))
   const itemsSerie = DIMENSIONES.filter(d => d.id !== filaDim).map(d => ({ id: d.id, txt: d.txt, grupo: d.grupo }))
-  const itemsValor = VALORES.map(m => ({ id: m.id, txt: m.txt, grupo: m.grupo, apagado: vals.some(v => v.id === m.id), nota: tiempo && !m.q ? 'sin historial semanal' : null }))
+  const itemsValor = VALORES.filter(m => !(sinDinero && m.dinero)).map(m => ({ id: m.id, txt: m.txt, grupo: m.grupo, apagado: vals.some(v => v.id === m.id), nota: tiempo && !m.q ? 'sin historial semanal' : null }))
 
   const titulo = !tabla || !series.length ? '' : conSerie
     ? `${usables.map(u => u.m.txt).join(' · ')} por ${dFila.txt.toLowerCase()} y ${dSerie.txt.toLowerCase()}`

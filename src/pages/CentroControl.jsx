@@ -6,6 +6,7 @@ import { plataPiscina, precioOptsDe, frasePlata, DIAS_RIESGO } from '../lib/ccPl
 import { puntosSemanales } from '../lib/ccSerie'
 import { aplicarFiltros, filaPiscina, miercolesPorCiclo, crecimientosPorCiclo, movimientosPorCiclo, larvaViva, mesDe, sumaPorCiclo } from '../lib/ccResumen'
 import { traerTodo } from '../lib/traerTodo'
+import { useAuth } from '../context/AuthContext'
 import { NAVY, AZUL, GRIS, VERDE, AMBAR, ROJO, BORDE, num1, num2, pct0, signo, flecha, fcaTono, desTono, card, enlace, Pill, dinero } from '../components/ccUi'
 import Filtros, { FILTROS_VACIOS } from '../components/ccFiltros'
 import TablaPiscinas from '../components/ccTablaPiscinas'
@@ -41,6 +42,7 @@ function detalleDe(p) {
 }
 
 export default function CentroControl({ onAbrirFinca }) {
+  const { sinCuadro } = useAuth()
   const [pisc, setPisc] = useState(null)
   const [ciclos, setCiclos] = useState([])
   const [plataRaw, setPlataRaw] = useState([])
@@ -288,7 +290,7 @@ export default function CentroControl({ onAbrirFinca }) {
       )}
 
       {modo === 'grafica' ? (
-        <GraficaResumen puntos={puntosGraf} filas={visibles.map(p => ({ p, f: filaDe[p.ciclo_id] || {}, x: xDe[p.ciclo_id], crec: crecDe[p.ciclo_id] || {}, lab: movDe.origen[p.ciclo_id]?.lab || null }))} />
+        <GraficaResumen sinDinero={sinCuadro} puntos={puntosGraf} filas={visibles.map(p => ({ p, f: filaDe[p.ciclo_id] || {}, x: xDe[p.ciclo_id], crec: crecDe[p.ciclo_id] || {}, lab: movDe.origen[p.ciclo_id]?.lab || null }))} />
       ) : modo === 'todas' ? (
         <TablaPiscinas filas={filasDe(visibles)} conFinca onEstimacion={irEstimacion} onPiscina={irPiscina} />
       ) : (

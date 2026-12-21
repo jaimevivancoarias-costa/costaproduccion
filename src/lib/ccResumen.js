@@ -171,6 +171,11 @@ export function filaPiscina({ p, d, x, pl, mie, mov, origen }) {
     debe = { min: bio * e.plan.BAJO.tasaDia / 100, med: bio * e.plan.MEDIO.tasaDia / 100, max: bio * e.plan.ALTO.tasaDia / 100 }
   }
   const alim = Number(d?.alim_lb) || 0
+  // Sobrevivencia por consumo, igual que Estimación: animales que hay en esa biomasa ÷ los sembrados.
+  const larva = Number(d?.larva) || 0, gr = Number(p.peso) || 0
+  const sob = bio && larva > 0 && gr > 0 ? bio * 453.592 / (gr * larva) : null
+  // Costo por libra: larva + alimento + ha·día hasta hoy (pl.costo) ÷ libras (biomasa + raleos).
+  const costoA = pct => bio && Number(pl?.costo) > 0 ? pl.costo / (bio * pct + raleo) : null
   // FCA a 100/90/80% de la biomasa.
   const fcaA = pct => bio ? alim / (bio * pct + raleo) : null
   return {
@@ -188,6 +193,8 @@ export function filaPiscina({ p, d, x, pl, mie, mov, origen }) {
     lbHaRaleo90: bio && ha ? (bio * 0.9 + raleo) / ha : null, lbHaRaleo80: bio && ha ? (bio * 0.8 + raleo) / ha : null,
     lbHaDia: cons7 != null && ha ? cons7 / ha / 7 : null,
     fca: fcaA(1), fca90: fcaA(0.9), fca80: fcaA(0.8),
+    sob, sob90: sob != null ? sob * 0.9 : null, sob80: sob != null ? sob * 0.8 : null,
+    costoLb: costoA(1), costoLb90: costoA(0.9), costoLb80: costoA(0.8),
     // Animales que entraron a la piscina: la base de la densidad inicial.
     sembrado: entraron,
     salieron: salieron || null, quedan,
