@@ -28,14 +28,16 @@ const COLS = [
   { id: 'lbHaDia', txt: 'Lb/ha/día', grupo: 'Alimento', title: 'Alimento de los 7 días hasta ayer ÷ hectáreas ÷ 7', v: f => f.lbHaDia != null ? num1(f.lbHaDia) : vacio },
   { id: 'sacosDia', txt: <>Come<br />sacos/día</>, grupo: 'Alimento', title: 'Sacos por día de toda la piscina: alimento de los 7 días hasta ayer ÷ 7. Para comparar con Debe comer', v: f => f.cons7 != null ? sacos(f.cons7 / 7) : vacio },
   { id: 'debeMed', txt: <>Debe comer<br />sacos/día<br />100 · 90 · 80%</>, grupo: 'Alimento', title: 'Sacos por día según Estimación (escenario medio) si la biomasa es el 100%, 90% o 80%; mín y máx en el detalle', v: f => f.debe ? [1, 0.9, 0.8].map(p => sacos(f.debe.med * p)).join(' · ') : vacio },
+  { id: 'sob', txt: '100 · 90 · 80%', grupo: 'Sobrevivencia', title: 'Sobrevivencia estimada por consumo (igual que Estimación), con la biomasa al 100%, 90% y 80%. En amarillo si pasa de 105%: revisar datos', v: f => f.sob != null ? <span style={f.sob > 1.05 ? { color: '#B7791F' } : undefined}>{[f.sob, f.sob90, f.sob80].map(v => Math.round(v * 100) + '%').join(' · ')}</span> : vacio },
   { id: 'lbHa', txt: <>Lb/ha<br />100 · 90 · 80%</>, grupo: 'Biomasa', title: 'Libras por hectárea al 100%, 90% y 80% de la biomasa', v: f => f.lbHa ? `${miles(f.lbHa)} · ${miles(f.lbHa90)} · ${miles(f.lbHa80)}` : vacio },
   { id: 'lbHaRaleo', txt: <>Con raleo<br />100 · 90 · 80%</>, grupo: 'Biomasa', title: 'lb/ha al 100%, 90% y 80%, sumando lo que ya salió en raleos', v: f => f.lbHaRaleo ? `${miles(f.lbHaRaleo)} · ${miles(f.lbHaRaleo90)} · ${miles(f.lbHaRaleo80)}` : vacio },
   { id: 'bio', txt: <>Total<br />100 · 90 · 80%</>, grupo: 'Biomasa', title: 'Biomasa por consumo al 100%, 90% y 80%', v: f => f.bio ? `${k(f.bio)} · ${k(f.bio90)} · ${k(f.bio80)}` : vacio },
   { id: 'fca', txt: '100 · 90 · 80%', grupo: 'FCA', title: 'Alimento acumulado ÷ (biomasa al 100/90/80% + raleos)', v: f => f.fca ? `${num2(f.fca)} · ${num2(f.fca90)} · ${num2(f.fca80)}` : vacio },
+  { id: 'costoLb', txt: '$/lb 100 · 90 · 80%', grupo: 'Costo', dinero: true, title: 'Costo por libra hasta hoy: larva + alimento + costo por hectárea y día, ÷ biomasa (al 100, 90 y 80%) más los raleos', v: f => f.costoLb != null ? [f.costoLb, f.costoLb90, f.costoLb80].map(v => v.toLocaleString('es-EC', { minimumFractionDigits: 2, maximumFractionDigits: 2 })).join(' · ') : vacio },
   { id: 'tolvas', txt: 'N°', grupo: 'Tolvas', title: 'Número de tolvas. Muévelo para ver cómo cambia la biomasa por tolva; solo se guarda con el botón Guardar' },
   { id: 'bioTolva', txt: '100 · 90 · 80%', grupo: 'Tolvas', title: 'Biomasa por tolva al 100%, 90% y 80%. Verde: menos de 10.000 lb · amarillo: desde 10.000 · rojo: desde 12.000', v: f => <PorTolva f={f} /> },
 ]
-const GRUPOS = ['Siembra', 'Crecimiento', 'Alimento', 'Biomasa', 'FCA', 'Tolvas']
+const GRUPOS = ['Siembra', 'Crecimiento', 'Alimento', 'Sobrevivencia', 'Biomasa', 'FCA', 'Costo', 'Tolvas']
 
 const COLOR_TOLVA = { verde: ['#0F6E56', '#E1F5EE'], amarillo: ['#7A4F04', '#FCF0CF'], rojo: ['#A32D2D', '#FCE3E3'] }
 const miles = n => (n / 1000).toLocaleString('es-EC', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + 'k'
@@ -94,7 +96,10 @@ function EditorTolvas({ real, txt, puedeGuardar, estado, onCambiar, onGuardar, o
 export default function TablaPiscinas({ filas, conFinca = false, onEstimacion, onPiscina }) {
   const [orden, setOrden] = useState({ col: conFinca ? 'finca' : 'piscina', asc: true })
   const [abierta, setAbierta] = useState(null)
-  const { fincas } = useAuth()
+  const { fincas, sinCuadro } = useAuth()
+  // Quien no ve dólares no tiene la columna de costo.
+  const cols = sinCuadro ? COLS.filter(c => !c.dinero) : COLS
+  const grupos = GRUPOS.filter(g => cols.some(c => c.grupo === g))
   const [prueba, setPrueba] = useState({})     // ciclo_id -> número de tolvas que se está probando
   const [estados, setEstados] = useState({})   // ciclo_id -> 'guardando' o el error
   const [guardadas, setGuardadas] = useState({}) // lo recién guardado, hasta que llega la recarga
@@ -121,8 +126,8 @@ export default function TablaPiscinas({ filas, conFinca = false, onEstimacion, o
   const th = { padding: '6px 5px', fontWeight: 500, fontSize: '11px', color: GRIS, textAlign: 'center', whiteSpace: 'nowrap', cursor: 'pointer', userSelect: 'none' }
   const td = { padding: '8px 5px', fontSize: '12.5px', textAlign: 'center', borderTop: '0.5px solid #eef3f7', whiteSpace: 'nowrap' }
   const sep = { borderLeft: '0.5px solid #e6edf3' }
-  const primeraDe = c => COLS.find(x => x.grupo === c.grupo) === c
-  const nCols = COLS.length + (conFinca ? 2 : 1)
+  const primeraDe = c => cols.find(x => x.grupo === c.grupo) === c
+  const nCols = cols.length + (conFinca ? 2 : 1)
 
   return (
     <div style={{ overflowX: 'auto', background: 'white', borderRadius: '10px', border: '0.5px solid ' + BORDE }}>
@@ -130,14 +135,14 @@ export default function TablaPiscinas({ filas, conFinca = false, onEstimacion, o
         <thead>
           <tr>
             <th colSpan={conFinca ? 2 : 1} />
-            {GRUPOS.map(g => (
-              <th key={g} colSpan={COLS.filter(c => c.grupo === g).length} style={{ ...th, cursor: 'default', color: NAVY, borderBottom: '0.5px solid ' + BORDE, ...sep }}>{g}</th>
+            {grupos.map(g => (
+              <th key={g} colSpan={cols.filter(c => c.grupo === g).length} style={{ ...th, cursor: 'default', color: NAVY, borderBottom: '0.5px solid ' + BORDE, ...sep }}>{g}</th>
             ))}
           </tr>
           <tr>
             {conFinca && <th onClick={() => porCol('finca')} style={{ ...th, textAlign: 'left', paddingLeft: '12px' }}>Finca{flechaOrden('finca')}</th>}
             <th onClick={() => porCol('piscina')} style={{ ...th, textAlign: 'left', paddingLeft: conFinca ? '8px' : '12px' }}>Piscina{flechaOrden('piscina')}</th>
-            {COLS.map(c => (
+            {cols.map(c => (
               <th key={c.id} title={c.title} onClick={() => porCol(c.id)} style={{ ...th, ...(primeraDe(c) ? sep : {}), textAlign: c.izq ? 'left' : 'center' }}>{c.txt}{flechaOrden(c.id)}{bajoTitulo[c.id] && <div style={{ fontSize: '10px', fontWeight: 400 }}>{bajoTitulo[c.id]}</div>}</th>
             ))}
           </tr>
@@ -158,7 +163,7 @@ export default function TablaPiscinas({ filas, conFinca = false, onEstimacion, o
                     <span style={{ display: 'inline-block', width: '7px', height: '7px', borderRadius: '50%', marginRight: '7px', background: ({ verde: '#1D9E75', amarillo: '#D99A2B', rojo: '#C94A48' })[p.estado] || '#a9b6c2' }} />
                     {p.piscina}
                   </td>
-                  {COLS.map(c => <td key={c.id} style={{ ...td, ...(primeraDe(c) ? sep : {}), textAlign: c.izq ? 'left' : 'center' }}>{c.id !== 'tolvas' ? c.v(f, cab) : (
+                  {cols.map(c => <td key={c.id} style={{ ...td, ...(primeraDe(c) ? sep : {}), textAlign: c.izq ? 'left' : 'center' }}>{c.id !== 'tolvas' ? c.v(f, cab) : (
                     <EditorTolvas real={real} txt={prueba[p.ciclo_id]} puedeGuardar={puedeGuardar(p.finca_id)} estado={estados[p.ciclo_id]}
                       onCambiar={v => { setPrueba(o => ({ ...o, [p.ciclo_id]: v })); setEstados(o => sin(o, p.ciclo_id)) }}
                       onGuardar={() => guardar(p)} onDeshacer={() => deshacer(p.ciclo_id)} />
