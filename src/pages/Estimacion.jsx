@@ -1098,6 +1098,12 @@ export default function Estimacion({ finca, esJefe, nombre }) {
                 <div style={{ fontSize: '12.5px', color: '#9a7636', marginTop: '3px' }}>
                   Por consumo <b>{miles(bm.bc)} lb</b> · por densidad <b>{miles(bm.bd)} lb</b> — consumo <b>{Math.round(bm.difPct * 100)}% {bm.menorQue ? 'menor' : 'mayor'}</b> que densidad · relación <b>1 : {num1(bm.relacion)}</b>
                 </div>
+                <div style={{ fontSize: '12.5px', color: '#9a7636', marginTop: '3px' }}>
+                  Alimento por día con intensidad media:{[['por consumo', bm.bc], ['por densidad', bm.bd]].map(([l, bio], i) => {
+                    const lbDia = bio * est.plan.MEDIO.tasaDia / 100
+                    return <Fragment key={l}>{i > 0 && ' ·'} {l} <b>{num1(lbDia / PARAM.pesoSaco)} sacos</b> ({miles(lbDia)} lb)</Fragment>
+                  })}
+                </div>
                 <div style={{ background: 'white', border: '0.5px solid #ecd9b4', borderRadius: '9px', padding: '11px 13px', marginTop: '10px', fontSize: '12px', color: '#6b5a3a', lineHeight: 1.6 }}>
                   <b style={{ color: '#8a5410' }}>Todavía no hay recomendación:</b> las dos cifras no cuadran y no se sabe cuál es la real. Si se alimenta con la baja y la real es la alta → <b>subalimentación</b>; si es al revés → <b>sobrealimentación y FCR alto</b>.
                   <div style={{ marginTop: '6px', color: '#9a7636' }}>Revisa: último muestreo · siembra y área · sobrevivencia usada · mortalidades/raleos/transferencias · consumo real (no solo enviado) · fechas o registros duplicados. Luego valida la biomasa abajo.</div>
