@@ -448,7 +448,7 @@ export default function Estimacion({ finca, esJefe, nombre }) {
   // Al cambiar de piscina o semana: restaura la selección guardada de esa piscina/semana
   // (persiste en recargas y al salir/entrar); si no hay, usa recomendada/aplicada.
   useEffect(() => {
-    setPidiendoMotivo(false); setMotivoTxt(''); setMotivoCod(''); setCal(null)
+    setPidiendoMotivo(false); setMotivoTxt(''); setMotivoCod(''); setCal(null); setEditTolvas(false)
     let saved = null
     try { const r = localStorage.getItem(`escSel|${sel}|${hasta}`); if (r) saved = JSON.parse(r) } catch { /* sin storage */ }
     setCelda(saved && typeof saved.fila === 'number' && saved.inten ? saved : null)
@@ -832,7 +832,10 @@ export default function Estimacion({ finca, esJefe, nombre }) {
   // Tolvas · capacidad: la biomasa escogida ÷ 10.000 lb por tolva dice cuántas tolvas
   // se necesitan (para agregar o quitar). Cada tolva soporta 10.000 lb de biomasa.
   const tolvasNec = biomasaAsumida > 0 ? Math.ceil(biomasaAsumida / CAP_TOLVA_LB) : 0
-  const tolvasAct = (fila && fila.tolvas != null) ? fila.tolvas : null
+  const tolvasGuardadas = (fila && fila.tolvas != null) ? fila.tolvas : null
+  // Mientras se escribe otro número se ve el resultado, sin guardar.
+  const probandoTolvas = editTolvas && parseInt(tolvasTxt, 10) > 0 && parseInt(tolvasTxt, 10) !== tolvasGuardadas
+  const tolvasAct = probandoTolvas ? parseInt(tolvasTxt, 10) : tolvasGuardadas
   const bioPorTolva = (tolvasAct > 0) ? biomasaAsumida / tolvasAct : null
   const faltanTolvas = tolvasAct != null ? tolvasNec - tolvasAct : null
   // Aplicar: solo jefe; deshabilitado en simulación/bloqueado; motivo obligatorio si no es la recomendada.
@@ -1469,11 +1472,12 @@ export default function Estimacion({ finca, esJefe, nombre }) {
                 <span>{miles(CAP_TOLVA_LB)} lb</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12.5px', padding: '3px 0' }}>
-                <span style={{ color: GRIS }}>Tolvas actuales</span>
+                <span style={{ color: GRIS }}>{probandoTolvas ? `Probando (guardado: ${tolvasGuardadas ?? '—'})` : 'Tolvas actuales'}</span>
                 {editTolvas ? (
                   <span style={{ display: 'inline-flex', gap: '6px', alignItems: 'center' }}>
                     <input autoFocus type="number" min="0" value={tolvasTxt} onChange={e => setTolvasTxt(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') guardarTolvas() }} style={{ ...inp, width: '56px' }} />
-                    <button onClick={guardarTolvas} style={btnAzul}>Ok</button>
+                    <button onClick={guardarTolvas} style={btnAzul}>Guardar</button>
+                    <span onClick={() => setEditTolvas(false)} style={{ color: GRIS, cursor: 'pointer', fontSize: '11.5px' }}>cancelar</span>
                   </span>
                 ) : (
                   <span style={{ display: 'inline-flex', gap: '8px', alignItems: 'center' }}>
@@ -1482,9 +1486,10 @@ export default function Estimacion({ finca, esJefe, nombre }) {
                   </span>
                 )}
               </div>
-              {bloqueado ? (
-                <div style={{ background: '#FBF5E9', borderRadius: '9px', padding: '11px 13px', marginTop: '8px', fontSize: '11.5px', color: '#9a7636' }}>Valida la biomasa para ver la capacidad.</div>
-              ) : (() => {
+              {bloqueado && (
+                <div style={{ fontSize: '11px', color: '#9a7636', marginTop: '6px' }}>Orientativo: la biomasa todavía no está validada.</div>
+              )}
+              {(() => {
                 const falta = faltanTolvas != null && faltanTolvas > 0
                 const bgc = tolvasAct == null ? '#eef2f6' : falta ? '#FBF5E9' : '#e7f6ef'
                 const txtc = tolvasAct == null ? GRIS : falta ? '#854F0B' : '#2f6b55'
