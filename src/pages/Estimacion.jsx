@@ -960,6 +960,14 @@ export default function Estimacion({ finca, esJefe, nombre }) {
         <div>
           <h1 style={{ fontSize: '21px', fontWeight: 500, margin: '0 0 2px' }}>Estimación · {vista === 'tablero' ? 'Tablero' : 'Por piscina'}</h1>
           <div style={{ fontSize: '12.5px', color: GRIS }}>{finca.nombre} · {vista === 'tablero' ? `${totales.cob} de ${totales.total} con escenario aplicado` : `datos registrados hasta el ${corta(hasta)}`}</div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginTop: '8px' }}>
+            <span style={{ fontSize: '12px', color: GRIS }}>Ver la estimación de:</span>
+            {[['Hoy', 0], ['Hace 1 semana', 1], ['Hace 2 semanas', 2], ['Hace 3 semanas', 3]].map(([t, n]) => {
+              const d = sumarDias(domingoDe(hoyISO()), -7 * n)
+              const on = domingoDe(hasta) === d
+              return <button key={t} type="button" aria-pressed={on} onClick={() => setHasta(d > hoyISO() ? hoyISO() : d)} style={{ padding: '5px 12px', fontSize: '12.5px', fontFamily: 'inherit', borderRadius: '999px', cursor: 'pointer', border: '0.5px solid ' + BORDE, background: on ? NAVY : 'white', color: on ? 'white' : GRIS }}>{t}</button>
+            })}
+          </div>
         </div>
         <div style={{ display: 'flex', gap: '9px', alignItems: 'center', flexWrap: 'wrap' }}>
           {ciclos.length > 0 && (
