@@ -606,8 +606,6 @@ export default function Estimacion({ finca, esJefe, nombre }) {
     const sob = (fila.gramaje > 0 && fila.larva > 0) ? bio * G_LB / (fila.gramaje * fila.larva) : 0
     return { p, bio, sob, ha: fila.area > 0 ? bio / fila.area : 0, fcr: bio > 0 ? est.consumoAcum / bio : 0 }
   }) : []
-  const sacosDia = bio => bio * est.plan[celdaAct.inten].tasaDia / 100 / PARAM.pesoSaco
-  const filasSupuesto = est ? [['Biomasa (lb)', s => miles(s.bio)], ['Sobrevivencia', s => pct0(s.sob)], ['Lb / Hectárea', s => miles(s.ha)], ['FCR parcial', s => s.fcr > 0 ? num2(s.fcr) : '—'], [`Sacos/día · intensidad ${intenLbl(celdaAct.inten)}`, s => num1(sacosDia(s.bio))]] : []
   // Densidad como referencia: dónde cae la biomasa teórica de tabla frente a la de consumo.
   const densRef = (est && fila) ? {
     bio: est.biomasaDensidad, sob: est.sobrevDensidad,
@@ -784,6 +782,9 @@ export default function Estimacion({ finca, esJefe, nombre }) {
   const hayReco = !bloqueado
   const apRec = aplicado[sel] || null
   const celdaAct = celda || (apRec ? { fila: apRec.fila_pct, inten: apRec.intensidad } : { fila: recoFila, inten: recoInten })
+  // Van aquí porque dependen de celdaAct.
+  const sacosDia = bio => bio * est.plan[celdaAct.inten].tasaDia / 100 / PARAM.pesoSaco
+  const filasSupuesto = est ? [['Biomasa (lb)', s => miles(s.bio)], ['Sobrevivencia', s => pct0(s.sob)], ['Lb / Hectárea', s => miles(s.ha)], ['FCR parcial', s => s.fcr > 0 ? num2(s.fcr) : '—'], [`Sacos/día · intensidad ${intenLbl(celdaAct.inten)}`, s => num1(sacosDia(s.bio))]] : []
   const esReco = hayReco && celdaAct.fila === recoFila && celdaAct.inten === recoInten
   // Calendario de la semana (L–D). Los días CERRADOS (anteriores a hoy) son solo
   // lectura y reflejan la ejecución real (alimentó / ayuno / sin registro); solo
