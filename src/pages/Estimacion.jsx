@@ -779,6 +779,10 @@ export default function Estimacion({ finca, esJefe, nombre }) {
   const sacosDia = bio => bio * est.plan[celdaAct.inten].tasaDia / 100 / PARAM.pesoSaco
   const filasSupuesto = est ? [['Biomasa (lb)', s => miles(s.bio)], ['Sobrevivencia', s => pct0(s.sob)], ['Lb / Hectárea', s => miles(s.ha)], ['FCR parcial', s => s.fcr > 0 ? num2(s.fcr) : '—'], [`Sacos/día · intensidad ${intenLbl(celdaAct.inten)}`, s => num1(sacosDia(s.bio))]] : []
   const esReco = hayReco && celdaAct.fila === recoFila && celdaAct.inten === recoInten
+  // Intensidad que se recomienda, aun sin guardar la biomasa: en ese caso se mira el
+  // FCR de la columna recomendada (si pasa del máximo, baja).
+  const supReco = supuestos.find(s => s.p === recomendado)
+  const intenReco = !est ? null : !bloqueado ? recoInten : !supReco ? null : supReco.fcr > est.fcrMax ? 'BAJO' : recoInten
   // Calendario de la semana (L–D). Los días CERRADOS (anteriores a hoy) son solo
   // lectura y reflejan la ejecución real (alimentó / ayuno / sin registro); solo
   // los días de hoy en adelante se planifican. La propuesta futura sale del plan
@@ -1385,7 +1389,12 @@ export default function Estimacion({ finca, esJefe, nombre }) {
               {!bloqueado && est && <span style={{ fontSize: '11.5px', fontWeight: 500, color: estadoPlan.color, background: estadoPlan.color + '18', padding: '3px 10px', borderRadius: '20px' }}>{estadoPlan.k === 'aplicable' ? '✓' : estadoPlan.k === 'simulacion' ? '◐' : '⚠'} Plan: {cap(estadoPlan.k === 'simulacion' ? 'simulación' : estadoPlan.k)}</span>}
             </div>
           </div>
-          {bloqueado ? null : estadoPlan.k !== 'aplicable' ? (
+          {bloqueado ? intenReco && (
+            <div style={{ background: '#f6f9fb', borderRadius: '9px', padding: '10px 13px', marginBottom: '13px' }}>
+              <div style={{ fontSize: '12.5px', color: NAVY, lineHeight: 1.45 }}>Recomiendo intensidad <b style={{ fontWeight: 600, color: VERDE }}>{cap(intenLbl(intenReco))}</b> con el supuesto de {recomendado}%</div>
+              <div style={{ fontSize: '10.5px', color: '#9fb0bf', marginTop: '3px', lineHeight: 1.5 }}>FCR {num2(supReco.fcr)} (máximo {num2(est.fcrMax)}) y {est.atrasoProyectado <= 0 ? num1(Math.abs(est.atrasoProyectado)) + ' días adelantada' : num1(est.atrasoProyectado) + ' días atrasada'}. Es orientativa hasta guardar la biomasa.</div>
+            </div>
+          ) : estadoPlan.k !== 'aplicable' ? (
             <div style={{ background: estadoPlan.color + '14', border: '0.5px solid ' + estadoPlan.color + '44', borderRadius: '9px', padding: '10px 13px', marginBottom: '12px', fontSize: '12px', color: estadoPlan.color, lineHeight: 1.5 }}>
               <b>{estadoPlan.txt}.</b> {estadoPlan.detalle}{estadoPlan.k === 'simulacion' ? ' — los sacos son referenciales.' : ''}
             </div>
@@ -1413,11 +1422,11 @@ export default function Estimacion({ finca, esJefe, nombre }) {
                   const tasa = est.plan[k] ? est.plan[k].tasaDia : 0
                   const lbDia = bio * tasa / 100
                   const selC = k === celdaAct.inten
-                  const recoC = hayReco && k === recoInten
+                  const recoC = k === intenReco
                   return (
                     <button key={k} type="button" onClick={() => elegirCelda(celdaAct.fila, k)}
                       style={{ textAlign: 'center', fontFamily: 'inherit', cursor: 'pointer', borderRadius: '10px', padding: '11px 10px', background: selC ? '#f4f9ff' : '#fff', border: (selC ? '2px' : '0.5px') + ' solid ' + (selC ? AZUL : BORDE) }}>
-                      <div style={{ fontSize: '10px', fontWeight: 500, marginBottom: '3px', color: selC ? AZUL : recoC ? VERDE : 'transparent' }}>{selC ? '● Tu elección' : recoC ? 'Recomendada' : '·'}</div>
+                      <div style={{ fontSize: '10px', fontWeight: 500, marginBottom: '3px', color: selC ? AZUL : 'transparent' }}>{selC ? '● Tu elección' : !recoC && '·'}{recoC && <span style={{ color: VERDE }}>{selC ? ' · ' : ''}✓ recomiendo</span>}</div>
                       <div style={{ fontSize: '12px', color: GRIS }}>{lbl}</div>
                       <div style={{ fontSize: '20px', fontWeight: 500, color: NAVY }}>{miles(lbDia)}</div>
                       <div style={{ fontSize: '11px', color: '#9fb0bf' }}>{num1(lbDia / PARAM.pesoSaco)} sacos/día</div>
