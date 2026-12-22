@@ -27,6 +27,8 @@ const sg1 = n => (Number(n) >= 0 ? '+' : '−') + num1(Math.abs(Number(n)))
 // Estado contra la curva real de las fincas (el mismo del Resumen de producción).
 const TONO_CC = { verde: 'ok', amarillo: 'alerta', rojo: 'malo' }
 
+const SOB_CREIBLE = 0.95   // sobre esto, la biomasa de esa columna no se cree
+
 // Nivel de confianza según la diferencia entre biomasa por consumo y densidad.
 function nivelBiomasa(difPct) {
   if (difPct <= 0.15) return { nivel: 'consistente', confianza: 'alta', bloquea: false, color: VERDE }
@@ -596,6 +598,16 @@ export default function Estimacion({ finca, esJefe, nombre }) {
     const sob = (fila.gramaje > 0 && fila.larva > 0) ? bio * G_LB / (fila.gramaje * fila.larva) : 0
     return { p, bio, sob, ha: fila.area > 0 ? bio / fila.area : 0, fcr: bio > 0 ? est.consumoAcum / bio : 0 }
   }) : []
+  // Lo que se recomienda: la columna más alta con una sobrevivencia creíble (<95%).
+  const recomendado = supuestos.find(s => s.sob > 0 && s.sob < SOB_CREIBLE)?.p
+  // Los mismos supuestos, partiendo de la biomasa por densidad (solo para comparar).
+  const supuestosDens = (est && fila) ? [100, 90, 80, 70].map(p => {
+    const bio = est.biomasaDensidad * p / 100
+    const sob = (fila.gramaje > 0 && fila.larva > 0) ? bio * G_LB / (fila.gramaje * fila.larva) : 0
+    return { p, bio, sob, ha: fila.area > 0 ? bio / fila.area : 0, fcr: bio > 0 ? est.consumoAcum / bio : 0 }
+  }) : []
+  const sacosDia = bio => bio * est.plan[celdaAct.inten].tasaDia / 100 / PARAM.pesoSaco
+  const filasSupuesto = est ? [['Biomasa (lb)', s => miles(s.bio)], ['Sobrevivencia', s => pct0(s.sob)], ['Lb / Hectárea', s => miles(s.ha)], ['FCR parcial', s => s.fcr > 0 ? num2(s.fcr) : '—'], [`Sacos/día · intensidad ${intenLbl(celdaAct.inten)}`, s => num1(sacosDia(s.bio))]] : []
   // Densidad como referencia: dónde cae la biomasa teórica de tabla frente a la de consumo.
   const densRef = (est && fila) ? {
     bio: est.biomasaDensidad, sob: est.sobrevDensidad,
@@ -1306,15 +1318,17 @@ export default function Estimacion({ finca, esJefe, nombre }) {
                       style={{ ...celComp, textAlign: 'center', cursor: 'pointer', border: 'none', borderLeft: '0.5px solid ' + BORDE, background: on ? '#e8f1fb' : '#f6f9fb', fontFamily: 'inherit' }}>
                       <span style={{ fontWeight: on ? 600 : 500, fontSize: '12.5px', color: on ? AZUL : NAVY }}>{s.p}%</span>
                       <span style={{ display: 'block', fontSize: '10px', color: on ? AZUL : '#9fb0bf' }}>{s.p === 100 ? 'oficial' : 'conservador'}</span>
+                      {s.p === recomendado && <span style={{ display: 'block', fontSize: '10px', fontWeight: 600, color: VERDE }}>✓ recomiendo</span>}
                     </button>
                   )
                 })}
-                {[['Biomasa (lb)', s => miles(s.bio)], ['Sobrevivencia', s => pct0(s.sob)], ['Lb / Hectárea', s => miles(s.ha)], ['FCR parcial', s => s.fcr > 0 ? num2(s.fcr) : '—']].map(([lbl, fn]) => (
+                {filasSupuesto.map(([lbl, fn], i) => (
                   <Fragment key={lbl}>
                     <span style={{ ...celComp, color: GRIS, borderTop: '0.5px solid #eef3f7' }}>{lbl}</span>
                     {supuestos.map(s => {
                       const on = s.p === celdaAct.fila
-                      return <span key={s.p} style={{ ...celComp, textAlign: 'center', borderTop: '0.5px solid #eef3f7', borderLeft: '0.5px solid #eef3f7', fontWeight: on ? 600 : 400, color: on ? NAVY : GRIS }}>{fn(s)}</span>
+                      const reco = s.p === recomendado && i === filasSupuesto.length - 1
+                      return <span key={s.p} style={{ ...celComp, textAlign: 'center', borderTop: '0.5px solid #eef3f7', borderLeft: '0.5px solid #eef3f7', fontWeight: reco || on ? 600 : 400, color: reco ? VERDE : on ? NAVY : GRIS }}>{fn(s)}</span>
                     })}
                   </Fragment>
                 ))}
@@ -1354,6 +1368,43 @@ export default function Estimacion({ finca, esJefe, nombre }) {
               </div>
             )}
           </Caja>
+
+          {/* Los dos cuadros de arriba, pero por densidad. Solo para comparar: no cambian la dosis. */}
+          {supuestosDens.length > 0 && est.biomasaDensidad > 0 && (<>
+            {ventanas.length > 0 && (
+              <Caja>
+                <Titulo>Ventana de consumo · por densidad</Titulo>
+                <div style={{ display: 'grid', gridTemplateColumns: '1.3fr repeat(3, 1fr)', fontSize: '12px', border: '0.5px solid ' + BORDE, borderRadius: '9px', overflow: 'hidden' }}>
+                  <span style={{ ...celComp, color: '#9fb0bf', fontSize: '11px', background: '#f6f9fb' }}>Días</span>
+                  {ventanas.map(w => <span key={w.n} style={{ ...celComp, textAlign: 'center', background: '#f6f9fb', borderLeft: '0.5px solid ' + BORDE, fontWeight: 500, fontSize: '12.5px', color: NAVY }}>{w.n}d</span>)}
+                  {[['Consumo (lb/día)', w => miles(w.dia)], ['Biomasa por densidad', () => miles(est.biomasaDensidad)], ['Sobrevivencia', () => pct0(est.sobrevDensidad)], ['Sacos/día que debe comer', () => num1(sacosDia(est.biomasaDensidad))]].map(([lbl, fn]) => (
+                    <Fragment key={lbl}>
+                      <span style={{ ...celComp, color: GRIS, borderTop: '0.5px solid #eef3f7' }}>{lbl}</span>
+                      {ventanas.map(w => <span key={w.n} style={{ ...celComp, textAlign: 'center', borderTop: '0.5px solid #eef3f7', borderLeft: '0.5px solid #eef3f7', color: GRIS }}>{fn(w)}</span>)}
+                    </Fragment>
+                  ))}
+                </div>
+              </Caja>
+            )}
+            <Caja>
+              <Titulo>Supuesto de biomasa · por densidad</Titulo>
+              <div style={{ display: 'grid', gridTemplateColumns: '1.3fr repeat(4, 1fr)', border: '0.5px solid ' + BORDE, borderRadius: '9px', overflow: 'hidden', fontSize: '12px' }}>
+                <span style={{ ...celComp, background: '#f6f9fb', color: '#9fb0bf', fontSize: '10.5px' }}>Indicador</span>
+                {supuestosDens.map(s => (
+                  <span key={s.p} style={{ ...celComp, textAlign: 'center', background: '#f6f9fb', borderLeft: '0.5px solid ' + BORDE }}>
+                    <span style={{ fontWeight: 500, fontSize: '12.5px', color: NAVY }}>{s.p}%</span>
+                    <span style={{ display: 'block', fontSize: '10px', color: '#9fb0bf' }}>{s.p === 100 ? 'densidad' : 'conservador'}</span>
+                  </span>
+                ))}
+                {filasSupuesto.map(([lbl, fn]) => (
+                  <Fragment key={lbl}>
+                    <span style={{ ...celComp, color: GRIS, borderTop: '0.5px solid #eef3f7' }}>{lbl}</span>
+                    {supuestosDens.map(s => <span key={s.p} style={{ ...celComp, textAlign: 'center', borderTop: '0.5px solid #eef3f7', borderLeft: '0.5px solid #eef3f7', color: GRIS }}>{fn(s)}</span>)}
+                  </Fragment>
+                ))}
+              </div>
+            </Caja>
+          </>)}
         </div>
         )}
 
