@@ -59,6 +59,18 @@ export function ventana14(rows, hasta) {
   return { d7, dPrev, tend, simple, ponder, alim, ayuno, falt, documentados, doc7,
     fed7, conflicto, duplicado, multi, semanaCompleta, valido }
 }
+// Días de la ventana (los n hasta `hasta`) sin nada anotado: ni libras ni ayuno.
+// Solo cuentan los posteriores a `siembra`; antes de eso no había qué llenar.
+export function diasSinRegistro(rows, hasta, n, siembra) {
+  const con = new Set((rows || []).map(r => r.fecha))
+  const out = []
+  for (let i = n - 1; i >= 0; i--) {
+    const f = sumarDias(hasta, -i)
+    if (!con.has(f) && (!siembra || f > siembra)) out.push(f)
+  }
+  return out
+}
+
 // Consumo como en el Excel: suma de libras de los últimos n días dividida entre n.
 // Lo cargado en las tolvas se reparte entre todos los días, tengan registro o no.
 // Devuelve las ventanas de 7, 14 y 21 días; la oficial es la semanal (7).

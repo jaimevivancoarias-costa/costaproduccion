@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef, Fragment } from 'react'
 import { supabase } from '../lib/supabase'
 import { traerTodo } from '../lib/traerTodo'
-import { finConsumo, ventana14, ventanaFlat, DIAS_MINIMOS } from '../lib/consumo'
+import { finConsumo, ventana14, ventanaFlat, diasSinRegistro, DIAS_MINIMOS } from '../lib/consumo'
 import { hoyISO, corta, cortita, lunesDe, sumarDias, miles, dinero } from '../lib/fechas'
 import { estimar, cfgFinca, PARAM, sobrevDe, proyectarAMeta } from '../lib/estimacion'
 import { TABLA_CRECIMIENTO } from '../lib/estimacionTabla'
@@ -1097,6 +1097,20 @@ export default function Estimacion({ finca, esJefe, nombre }) {
             </div>
           </div>
         )}
+        {/* Días sin llenar el balanceado: en el promedio pesan como 0 y bajan la biomasa. */}
+        {(() => {
+          const faltan = fila ? diasSinRegistro(fila.alsRaw, fila.finCons, ventanaDias, fila.siembra) : []
+          if (faltan.length < 2) return null
+          return (
+            <div role="alert" style={{ display: 'flex', gap: '10px', alignItems: 'flex-start', background: '#FBEAEA', border: '0.5px solid #e7cccb', borderRadius: '12px', padding: '11px 16px', marginBottom: '10px', color: ROJO }}>
+              <span style={{ fontSize: '18px', lineHeight: 1.1 }}>⚠</span>
+              <div>
+                <div style={{ fontSize: '13.5px', fontWeight: 600 }}>Faltan {faltan.length} días de balanceado sin llenar (de los últimos {ventanaDias}): la biomasa puede salir baja</div>
+                <div style={{ fontSize: '12px', marginTop: '2px' }}>Sin registro: {faltan.map(cortita).join(', ')}. Complétalos en Registro diario antes de decidir la dosis; si la tolva se cargó para varios días, ignora este aviso.</div>
+              </div>
+            </div>
+          )
+        })()}
         {/* Veredicto: verde si datos consistentes; ámbar/rojo si hay que validar la biomasa */}
         {bloqueado ? (
           (bm && bm.bloquea) ? (
