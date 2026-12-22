@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, Fragment } from 'react'
 import { supabase } from '../lib/supabase'
-import { hoyISO, sumarDias, MESES } from '../lib/fechas'
+import { hoyISO, sumarDias, MESES, lunesDe } from '../lib/fechas'
 import { accionDe, resumenFinca, accionPrincipal, bandeja, fcaPorFinca, ACCIONES } from '../lib/centroControl'
 import { plataPiscina, precioOptsDe, frasePlata, DIAS_RIESGO } from '../lib/ccPlata'
 import { puntosSemanales } from '../lib/ccSerie'
@@ -217,7 +217,8 @@ export default function CentroControl({ onAbrirFinca }) {
           </p>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginTop: '8px' }}>
             <span style={{ fontSize: '12px', color: GRIS }}>Ver el resumen de:</span>
-            {[['Hoy', null], ['Hace 1 semana', sumarDias(hoyISO(), -7)], ['Hace 2 semanas', sumarDias(hoyISO(), -14)], ['Hace 3 semanas', sumarDias(hoyISO(), -21)]].map(([t, v]) => (
+            {/* Cada botón va al domingo de esa semana, igual que en Estimación. */}
+            {[['Hoy', 0], ['Hace 1 semana', 1], ['Hace 2 semanas', 2], ['Hace 3 semanas', 3]].map(([t, n]) => [t, n ? sumarDias(lunesDe(hoyISO()), 6 - 7 * n) : null]).map(([t, v]) => (
               <button key={t} onClick={() => setFechaVer(v)} style={{ padding: '5px 12px', fontSize: '12.5px', fontFamily: 'inherit', borderRadius: '999px', cursor: 'pointer', border: '0.5px solid ' + BORDE, background: fechaVer === v ? NAVY : 'white', color: fechaVer === v ? 'white' : GRIS }}>{t}</button>
             ))}
             <input type="date" value={fechaVer || ''} max={sumarDias(hoyISO(), -1)} onChange={e => setFechaVer(e.target.value || null)} title="Elegir otro día" style={{ padding: '4px 8px', fontSize: '12.5px', fontFamily: 'inherit', border: '0.5px solid ' + BORDE, borderRadius: '8px', color: NAVY, background: 'white' }} />
