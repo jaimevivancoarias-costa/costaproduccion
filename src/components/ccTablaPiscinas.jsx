@@ -162,6 +162,7 @@ export default function TablaPiscinas({ filas, conFinca = false, onEstimacion, o
                   <td style={{ ...td, textAlign: 'left', paddingLeft: conFinca ? '8px' : '12px', fontWeight: 500, color: NAVY }}>
                     <span style={{ display: 'inline-block', width: '7px', height: '7px', borderRadius: '50%', marginRight: '7px', background: ({ verde: '#1D9E75', amarillo: '#D99A2B', rojo: '#C94A48' })[p.estado] || '#a9b6c2' }} />
                     {p.piscina}
+                    {Number(p.hectareas) > 0 && <span style={{ fontWeight: 400, fontSize: '11px', color: GRIS, marginLeft: '6px' }}>{Number(p.hectareas).toLocaleString('es-EC', { maximumFractionDigits: 2 })} ha</span>}
                   </td>
                   {cols.map(c => <td key={c.id} style={{ ...td, ...(primeraDe(c) ? sep : {}), textAlign: c.izq ? 'left' : 'center' }}>{c.id !== 'tolvas' ? c.v(f, cab) : (
                     <EditorTolvas real={real} txt={prueba[p.ciclo_id]} puedeGuardar={puedeGuardar(p.finca_id)} estado={estados[p.ciclo_id]}
