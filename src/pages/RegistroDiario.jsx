@@ -749,7 +749,9 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
     return m
   }
 
-  async function guardar(cerrarDia) {
+  // soloDatos: guarda lo tecleado sin tocar el estado del día (lo usan los
+  // "Cerrar día" de la lista de días antes de cerrar, para no perder nada).
+  async function guardar(cerrarDia, soloDatos = false) {
     setGuardando(true); setAviso(null)
     try {
       // Chequeo de STOCK: lo que se agrega no puede superar lo disponible en
@@ -844,7 +846,7 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
 
       // Solo se toca el estado del dia cuando se esta en la semana en curso.
       // Corregir una semana pasada no debe reabrir ni cerrar nada.
-      if (semanaDeHoy) {
+      if (semanaDeHoy && !soloDatos) {
         const estado = cerrarDia ? 'cerrado' : 'borrador'
         const { error: e2 } = await supabase.schema('produccion').from('dia_registro')
           .upsert({ finca_id: finca.id, fecha: hoy, ambito: 'balanceado', estado,
@@ -854,7 +856,7 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
       }
 
       setAviso({ tipo: 'ok',
-        texto: !semanaDeHoy ? 'Cambios guardados' : (cerrarDia ? 'Día cerrado' : 'Borrador guardado') })
+        texto: (!semanaDeHoy || soloDatos) ? 'Cambios guardados' : (cerrarDia ? 'Día cerrado' : 'Borrador guardado') })
       await cargar(true)
       return true
     } catch (err) {
@@ -891,6 +893,8 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
     if (!window.confirm(
       `Vas a dar por cerrados ${faltan.length} días: ${faltan.map(cortita).join(', ')}.\n\n` +
       `Es tu firma de que ese día quedó revisado. Queda registrado en la bitácora.`)) return
+    // Antes de cerrar se guarda lo que esté escrito: el cierre recarga la pantalla.
+    if (tocadas.current.size && !(await guardar(false, true))) return
 
     const { error } = await supabase.schema('produccion').from('dia_registro')
       .upsert(faltan.map(f => ({ finca_id: finca.id, fecha: f, ambito: 'balanceado', estado: 'cerrado',
@@ -904,6 +908,8 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
 
   // Cerrar un solo día (seleccionable), para no confundir con el "todos".
   async function cerrarUnDia(fecha) {
+    // Antes de cerrar se guarda lo que esté escrito: el cierre recarga la pantalla.
+    if (tocadas.current.size && !(await guardar(false, true))) return
     const { error } = await supabase.schema('produccion').from('dia_registro')
       .upsert({ finca_id: finca.id, fecha, ambito: 'balanceado', estado: 'cerrado', cerrado_en: new Date().toISOString() },
               { onConflict: 'finca_id,fecha,ambito' })
@@ -974,6 +980,8 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
   }
 
   async function cerrarSemana() {
+    // Antes de cerrar se guarda lo que esté escrito: el cierre recarga la pantalla.
+    if (tocadas.current.size && !(await guardar(false, true))) return
     const { anio, semana } = semanaISO(lunes)
     const { error } = await supabase.schema('produccion').from('semana_cerrada')
       .insert({ finca_id: finca.id, anio, semana, ambito: 'balanceado', validaciones })
