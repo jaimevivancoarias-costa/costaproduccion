@@ -2197,10 +2197,27 @@ function BarrasSemana({ puntos }) {
   for (let i = 1; i < semanas.length; i++) sem.push({ lunes: lunesDe(semanas[i].fecha), dg: semanas[i].g - semanas[i - 1].g })
   if (sem.length < 1) return <div style={{ fontSize: '11.5px', color: '#9fb0bf', padding: '10px 0' }}>Aún no hay suficientes semanas para comparar.</div>
   const maxDG = Math.max(0.1, ...sem.map(s => Math.abs(s.dg)))
+  // ISP: (peso de esa semana − primer peso) ÷ semanas transcurridas entre los dos.
+  sem.forEach((s, i) => { const a = semanas[0], b = semanas[i + 1]; s.isp = (b.g - a.g) / ((b.dia - a.dia) / 7 || 1) })
+  const xISP = i => (i + 0.5) / sem.length * 100
+  const minISP = Math.min(...sem.map(s => s.isp)), rangoISP = Math.max(...sem.map(s => s.isp)) - minISP
+  const yISP = v => rangoISP > 0 ? 40 - (v - minISP) / rangoISP * 20 : 30
   const h = hi != null ? sem[hi] : null
   return (
     <div>
-      <div style={{ fontSize: '11px', color: GRIS, marginBottom: '8px' }}>Crecimiento por semana <span style={{ color: '#9fb0bf' }}>(g ganados)</span></div>
+      <div style={{ fontSize: '11px', color: GRIS, marginBottom: '8px' }}>Crecimiento por semana <span style={{ color: '#9fb0bf' }}>(g ganados)</span> <span style={{ color: NAVY, marginLeft: '12px' }}>● ISP</span> <span style={{ color: '#9fb0bf' }}>(incremento semanal promedio)</span></div>
+      {/* Línea del ISP, en su propia franja para que no tape las barras. */}
+      <div style={{ position: 'relative', height: '48px', marginBottom: '6px' }}>
+        <svg viewBox="0 0 100 48" preserveAspectRatio="none" width="100%" height="48" style={{ display: 'block' }} aria-hidden="true">
+          <polyline points={sem.map((s, i) => `${xISP(i)},${yISP(s.isp)}`).join(' ')} fill="none" stroke={NAVY} strokeWidth="2" vectorEffect="non-scaling-stroke" />
+        </svg>
+        {sem.map((s, i) => (
+          <Fragment key={i}>
+            <span style={{ position: 'absolute', left: `${xISP(i)}%`, top: `${yISP(s.isp)}px`, width: '7px', height: '7px', borderRadius: '50%', background: NAVY, transform: 'translate(-50%,-50%)' }} />
+            <span style={{ position: 'absolute', left: `${xISP(i)}%`, top: `${yISP(s.isp) - 7}px`, transform: 'translate(-50%,-100%)', fontSize: '10px', fontWeight: 600, color: NAVY, whiteSpace: 'nowrap' }}>ISP {num1(s.isp)}</span>
+          </Fragment>
+        ))}
+      </div>
       <div style={{ display: 'flex', alignItems: 'flex-end', gap: '6px', height: '104px' }}>
         {sem.map((s, i) => {
           const esHoy = i === sem.length - 1
