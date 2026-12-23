@@ -3,6 +3,8 @@ import { supabase } from '../lib/supabase'
 import { corta, hoyISO, MESES } from '../lib/fechas'
 import { descargarCSV } from '../lib/exportar'
 import { Seg } from '../components/controles'
+import { cargarHistorial } from '../lib/historialDatos'
+import { porFinca, VENTANAS, SUPUESTOS } from '../lib/historialEstimacion'
 
 // Reporte de pescas: cómo terminó cada cosecha (fases, resultado, costo) y cómo se
 // compara con lo que decía la estimación. Tres vistas: Pescas, Aflojes (raleos) y
@@ -15,7 +17,7 @@ const n0 = n => Math.round(n).toLocaleString('es-EC')
 const n1 = n => n.toLocaleString('es-EC', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 const n2 = n => n.toLocaleString('es-EC', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const usd = n => '$' + n2(n)
-const pct = (n, signo) => (signo && n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(Math.round(n * 100)) + '%'
+const pct = (n, signo) => (Math.round(n * 100) === 0 ? '' : signo && n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(Math.round(n * 100)) + '%'
 const vacio = <span style={{ color: '#c9d3dc' }}>—</span>
 const num = v => (v == null || v === '' ? null : Number(v))
 
@@ -114,13 +116,82 @@ function EditNum({ valor, texto, ph, etiqueta, onGuardar, vacioTxt }) {
 const caja = { background: 'white', border: '0.5px solid ' + BORDE, borderRadius: '12px', overflowX: 'auto' }
 const selEst = { padding: '8px 12px', fontSize: '13.5px', fontFamily: 'inherit', border: '1px solid ' + BORDE, borderRadius: '10px', background: 'white', color: NAVY }
 
+function Plegable({ titulo, nota, children }) {
+  const [abierto, setAbierto] = useState(false)
+  return (
+    <div style={{ ...caja, padding: '14px 18px', marginBottom: '14px', overflowX: 'visible' }}>
+      <button type="button" aria-expanded={abierto} onClick={() => setAbierto(a => !a)}
+        style={{ display: 'flex', width: '100%', alignItems: 'center', gap: '10px', flexWrap: 'wrap', border: 'none', background: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left' }}>
+        <span style={{ fontSize: '12px', letterSpacing: '.04em', color: GRIS, textTransform: 'uppercase' }}>{titulo}</span>
+        <span style={{ fontSize: '12px', color: GRIS }}>{nota}</span>
+        <span style={{ marginLeft: 'auto', fontSize: '12.5px', color: AZUL, fontWeight: 500 }}>{abierto ? 'Cerrar ▴' : 'Abrir ▾'}</span>
+      </button>
+      {abierto && <div style={{ marginTop: '12px' }}>{children}</div>}
+    </div>
+  )
+}
+
+const escTxt = c => `${c.n} días · ${c.p}%`
+
+function Aciertos({ rows, historial }) {
+  const [abierta, setAbierta] = useState(null)
+  if (!historial) return <div style={{ ...caja, padding: '14px 18px', marginBottom: '14px', fontSize: '12px', color: GRIS }}>Calculando qué escenario acierta más…</div>
+  const grupos = porFinca(rows.map(r => ({ finca: r.finca, sim: r.sim })))
+  if (!grupos.length) return null
+  const usadas = grupos.reduce((t, g) => t + g.n, 0)
+  return (
+    <Plegable titulo="Qué escenario acierta más en cada finca" nota={`${usadas} pescas con datos suficientes`}>
+      <div style={{ fontSize: '12px', color: GRIS, marginBottom: '10px', lineHeight: 1.5 }}>
+        Recalculado ahora con el balanceado y el gramaje registrados hasta el domingo anterior a cada pesca (mínimo 3 días antes). El error es cuánto se alejaron las libras reales, en promedio. Con pocas pescas, tómalo solo como una pista.
+      </div>
+      <div style={{ overflowX: 'auto' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '560px' }}>
+          <thead><tr>
+            <th style={{ ...th, ...izq }}>Finca</th><th style={th}>Pescas</th><th style={th}>El que más acierta</th><th style={th}>Su error</th><th style={th}>Error con 7 días · 100%</th>
+          </tr></thead>
+          <tbody>
+            {grupos.map(g => (
+              <Fragment key={g.finca}>
+                <tr onClick={() => setAbierta(abierta === g.finca ? null : g.finca)} style={{ cursor: 'pointer' }}>
+                  <td style={{ ...td, ...izq }}><span style={{ display: 'inline-block', width: '14px', fontSize: '10px', color: GRIS }}>{abierta === g.finca ? '▾' : '▸'}</span>{g.finca}</td>
+                  <td style={td}>{g.n}{g.n < 3 && <span style={{ color: AMBAR, fontSize: '11px' }}> · pocas</span>}</td>
+                  <td style={{ ...td, fontWeight: 600 }}>{escTxt(g.mejor)}</td>
+                  <td style={td}>{pct(g.tabla[g.mejor.k].error)}</td>
+                  <td style={{ ...td, color: GRIS }}>{pct(g.tabla['7-100'].error)}</td>
+                </tr>
+                {abierta === g.finca && (
+                  <tr><td colSpan={5} style={{ padding: '10px 14px 14px', background: '#f7f9fb' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: '80px repeat(4, minmax(70px, 110px))', gap: '4px', fontSize: '12.5px', textAlign: 'center' }}>
+                      <span />
+                      {SUPUESTOS.map(p => <span key={p} style={{ color: GRIS }}>{p}%</span>)}
+                      {VENTANAS.map(n => (
+                        <Fragment key={n}>
+                          <span style={{ color: GRIS, textAlign: 'left' }}>{n} días</span>
+                          {SUPUESTOS.map(p => {
+                            const k = n + '-' + p, on = g.mejor.k === k
+                            return <span key={k} title={`En promedio salió ${pct(g.tabla[k].sesgo, true)} frente a lo estimado`} style={{ padding: '4px', borderRadius: '6px', background: on ? '#e7f6ef' : 'white', color: on ? VERDE : NAVY, fontWeight: on ? 600 : 400 }}>{pct(g.tabla[k].error)}</span>
+                          })}
+                        </Fragment>
+                      ))}
+                    </div>
+                    <div style={{ fontSize: '11px', color: GRIS, marginTop: '8px' }}>Error promedio de cada combinación (menor es mejor).</div>
+                  </td></tr>
+                )}
+              </Fragment>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Plegable>
+  )
+}
+
 function Comparacion({ rows, todasFincas }) {
   const vs = rows.filter(r => r.dif != null).sort((a, b) => a.dif - b.dif)
   if (!vs.length) return null
   const max = Math.max(0.3, ...vs.map(r => Math.abs(r.dif)))
   return (
-    <div style={{ ...caja, padding: '16px 18px', marginBottom: '14px', overflowX: 'visible' }}>
-      <div style={{ fontSize: '12px', letterSpacing: '.04em', color: GRIS, textTransform: 'uppercase', marginBottom: '4px' }}>Cómo terminó vs la estimación</div>
+    <Plegable titulo="Cómo terminó vs la estimación" nota={`${vs.length} ${vs.length === 1 ? 'pesca' : 'pescas'} con estimación`}>
       <div style={{ fontSize: '12px', color: GRIS, marginBottom: '12px' }}>
         Libras pescadas contra la biomasa que se validó en Estimación antes de pescar. A la izquierda: salió menos de lo esperado.
       </div>
@@ -141,7 +212,7 @@ function Comparacion({ rows, todasFincas }) {
           </div>
         )
       })}
-    </div>
+    </Plegable>
   )
 }
 
@@ -181,7 +252,7 @@ function TablaPescas({ rows, aflojes, onLibras }) {
   )
   return (
     <div style={caja}>
-      <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '1430px' }}>
+      <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '1650px' }}>
         <thead>
           <tr>
             <H k="finca" izquierda extra={{ paddingLeft: '16px' }}>Finca</H>
@@ -198,7 +269,9 @@ function TablaPescas({ rows, aflojes, onLibras }) {
             <H k="libras" t="Libras de la pesca final + las de aflojes">Lb totales</H>
             <H k="lbHa">Lb/ha</H>
             <H k="estimado" t="Biomasa validada en Estimación antes de pescar">Estimado</H>
+            <th style={th} title="Con qué ventana de consumo y qué porcentaje se guardó la estimación">Escenario</th>
             <H k="dif">Real vs est.</H>
+            <th style={th} title="Recalculado ahora: la combinación que más se habría acercado a lo pescado">Más cercano</th>
             <H k="sobrev" t="Libras pescadas ÷ (gramaje × animales que entraron a engorde)">Sobrev.</H>
             <H k="fca" t="Alimento ÷ libras producidas (descuenta lo que entró por transferencia)">FCA</H>
             <H k="cpl" extra={{ paddingRight: '16px' }}>Costo/lb</H>
@@ -228,12 +301,14 @@ function TablaPescas({ rows, aflojes, onLibras }) {
                 </td>
                 <td style={td}>{r.lbHa != null ? n0(r.lbHa) : vacio}</td>
                 <td style={td}>{r.estimado != null ? n0(r.estimado) : vacio}</td>
+                <td style={td}>{r.estimado == null ? vacio : r.guardada ? escTxt(r.guardada) : <span style={{ color: '#aab8c6', fontSize: '11.5px' }} title="Se guardó antes de que se registrara el escenario">sin dato</span>}</td>
                 <td style={{ ...td, fontWeight: 500, color: r.dif != null ? colorDif(r.dif) : NAVY }}>{r.dif != null ? pct(r.dif, true) : vacio}</td>
+                <td style={td}>{r.sim && !r.sospechosa ? <span title={`Habría estimado ${n0(r.sim.bio[r.sim.mejor.k])} lb al ${corta(r.sim.corte)}`}>{escTxt(r.sim.mejor)} <span style={{ color: colorDif(r.sim.dif[r.sim.mejor.k]) }}>{pct(r.sim.dif[r.sim.mejor.k], true)}</span></span> : vacio}</td>
                 <td style={td}>{r.sobrev != null ? pct(r.sobrev) : vacio}</td>
                 <td style={td}>{r.fca > 0 && !r.pendiente ? (r.fca >= 3 ? <span style={{ color: AMBAR }} title="Parece alto: revisar alimento o transferencias">{n2(r.fca)} · revisar</span> : n2(r.fca)) : vacio}</td>
                 <td style={{ ...td, paddingRight: '16px' }}>{r.cpl > 0 && !r.pendiente ? usd(r.cpl) : vacio}</td>
               </tr>
-              {abierta === r.ciclo_id && <tr><td colSpan={18} style={{ padding: 0 }}><Detalle r={r} raleos={aflojes.filter(a => a.ciclo_id === r.ciclo_id)} /></td></tr>}
+              {abierta === r.ciclo_id && <tr><td colSpan={20} style={{ padding: 0 }}><Detalle r={r} raleos={aflojes.filter(a => a.ciclo_id === r.ciclo_id)} /></td></tr>}
             </Fragment>
           ))}
         </tbody>
@@ -417,7 +492,19 @@ export default function ReportePescas({ fincas = [] }) {
   const aflojesVis = useMemo(() => aflojes.filter(a => buenaFinca(a) && buenMes(a.fecha)), [aflojes, llave, fincasSel.join(',')])
   const unaFinca = nombresSel.size === 1
 
-  const rows = useMemo(() => datos.map(calcular), [datos])
+  // Historial de escenarios: se lee aparte para no demorar la tabla.
+  const [historial, setHistorial] = useState(null)
+  useEffect(() => {
+    let vivo = true
+    setHistorial(null)
+    if (!pescas?.length) return
+    cargarHistorial(pescas).then(h => { if (vivo) setHistorial(h) }).catch(e => { if (vivo) { setHistorial({}); setError(e.message) } })
+    return () => { vivo = false }
+  }, [pescas])
+  const rows = useMemo(() => datos.map(x => {
+    const r = calcular(x), h = historial?.[r.ciclo_id]
+    return { ...r, guardada: h?.guardada || null, sim: h?.sim && !r.sospechosa ? h.sim : null }
+  }), [datos, historial])
   const s = useMemo(() => resumir(rows), [rows])
   const todasFincas = !unaFinca
 
@@ -435,6 +522,9 @@ export default function ReportePescas({ fincas = [] }) {
       { titulo: 'Libras raleo', valor: r => r.libras_raleo }, { titulo: 'Libras totales', valor: r => r.libras },
       { titulo: 'Lb/ha', valor: r => r.lbHa != null ? Math.round(r.lbHa) : '' },
       { titulo: 'Estimado lb', valor: r => r.estimado != null ? Math.round(r.estimado) : '' },
+      { titulo: 'Escenario guardado', valor: r => r.guardada ? escTxt(r.guardada) : '' },
+      { titulo: 'Escenario más cercano', valor: r => r.sim ? escTxt(r.sim.mejor) : '' },
+      { titulo: 'Más cercano: real vs estimado %', valor: r => r.sim ? n1(r.sim.dif[r.sim.mejor.k] * 100) : '' },
       { titulo: 'Real vs estimado %', valor: r => r.dif != null ? n1(r.dif * 100) : '' },
       { titulo: 'Sobrevivencia %', valor: r => r.sobrev != null ? n1(r.sobrev * 100) : '' },
       { titulo: 'FCA', valor: r => r.fca }, { titulo: 'Alimento lb', valor: r => r.alimento },
@@ -476,6 +566,7 @@ export default function ReportePescas({ fincas = [] }) {
           {vista === 'pescas' ? (
             <>
               <Comparacion rows={rows} todasFincas={todasFincas} />
+              <Aciertos rows={rows} historial={historial} />
               <TablaPescas rows={rows} aflojes={aflojesVis} onLibras={guardarLibras} />
             </>
           ) : <TablaLabs rows={rows} />}
