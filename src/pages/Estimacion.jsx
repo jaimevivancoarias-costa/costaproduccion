@@ -66,7 +66,7 @@ const difBio = e => { const mx = Math.max(e.biomasaConsumo, e.biomasaDensidad), 
 function vigenciaDe(vald, fila, biomasaPonder, hasta) {
   const ref = vald.fecha_ref || (vald.validada_en ? vald.validada_en.slice(0, 10) : hasta)
   const dias = diasEntre(ref, hasta)
-  const difPond = vald.valor_lb > 0 ? Math.abs(biomasaPonder - vald.valor_lb) / vald.valor_lb : 0
+  const difPond = vald.valor_lb > 0 ? Math.abs(biomasaPonder - base100(vald)) / base100(vald) : 0
   const motivos = []
   if (fila.ultMuestreo && fila.ultMuestreo > ref) motivos.push('hay un muestreo nuevo')
   if (dias >= 7) motivos.push(`pasaron ${dias} días`)
@@ -76,6 +76,10 @@ function vigenciaDe(vald, fila, biomasaPonder, hasta) {
   const porVencer = vigente && (dias >= 6 || difPond > 0.07)
   return { vigente, porVencer, motivos, dias, difPond }
 }
+
+// valor_lb es la cifra elegida (p. ej. 80%). Su equivalente al 100% es la biomasa oficial
+// sobre la que se calculan los supuestos. Las validaciones antiguas no traen porcentaje.
+const base100 = vald => vald.valor_lb * 100 / (vald.supuesto_pct || 100)
 
 // Estado del plan. Precedencia estricta: bloqueado → simulación → confirmar → aplicable.
 //   sin cobertura/muestra o biomasa en conflicto (sin validar) → bloqueado
@@ -105,7 +109,10 @@ function resumenPiscina(f, ctx) {
   const difPct = mayor > 0 ? (mayor - menor) / mayor : 0
   const nb = nivelBiomasa(difPct)
   const vald = valida[f.cicloId]
-  const vig = vald ? vigenciaDe(vald, f, bc, hasta) : null
+  // La vigencia se mide contra la misma ventana con la que se guardó.
+  const wv = vald && vald.ventana_dias && f.fl ? f.fl[vald.ventana_dias] : null
+  const bcVald = wv ? estimar({ area: f.area, dias: f.dias, pl: f.pl, gramajeHoy: f.gramaje, consumoAcum: f.consumoAcum, larva: f.larva, gInicio: f.gIni, diasInicio: f.diasIni, consumoVentana: wv.dia * 7, meta, finca: cfg }).biomasaConsumo : bc
+  const vig = vald ? vigenciaDe(vald, f, bcVald, hasta) : null
   const valdOk = !!(vald && (!vig || vig.vigente))
   const biomasaSel = valdOk ? vald.valor_lb : bc
   const v = f.ventana
@@ -304,7 +311,7 @@ export default function Estimacion({ finca, esJefe, nombre }) {
     const [{ data: mu }, { data: al, error: eAl }, { data: bv }, { data: ap }, { data: fr }, { data: pf }, { data: pp }, { data: sp }, { data: apPrev }, { data: prod }, { data: inv }, { data: tran }, { data: par }, { data: pc }, { data: gtq }, { data: entr }, { data: sal }] = await Promise.all([
       supabase.schema('produccion').from('muestreo').select('ciclo_id, fecha, peso_gramos').in('ciclo_id', ids).lte('fecha', hasta).order('fecha'),
       traerTodo(() => supabase.schema('produccion').from('alimentacion').select('ciclo_id, fecha, libras, sin_alimentacion, precio_saco, producto_id').in('ciclo_id', ids).lte('fecha', hasta).order('id')),
-      supabase.schema('produccion').from('biomasa_validada').select('ciclo_id, fuente, valor_lb, fecha_ref, validada_por, validada_en').in('ciclo_id', ids).lte('fecha_ref', hasta).order('validada_en', { ascending: false }),
+      supabase.schema('produccion').from('biomasa_validada').select('ciclo_id, fuente, valor_lb, ventana_dias, supuesto_pct, fecha_ref, validada_por, validada_en').in('ciclo_id', ids).lte('fecha_ref', hasta).order('validada_en', { ascending: false }),
       supabase.schema('produccion').from('escenario_aplicado').select('*').in('ciclo_id', ids).eq('semana_ref', hasta).in('estado', ['activo', 'pendiente']),
       supabase.schema('produccion').from('finca').select('raciones').eq('id', finca.id).maybeSingle(),
       supabase.schema('produccion').from('finca_patron_dia').select('dia, alimenta, actualizado_por, actualizado_en').eq('finca_id', finca.id),
@@ -336,7 +343,7 @@ export default function Estimacion({ finca, esJefe, nombre }) {
     }
     const alDe = {}; (al || []).forEach(r => { if (!r.sin_alimentacion) (alDe[r.ciclo_id] ||= []).push({ fecha: r.fecha, lb: Number(r.libras) || 0 }) })
     const alRawDe = {}; (al || []).forEach(r => { (alRawDe[r.ciclo_id] ||= []).push({ fecha: r.fecha, lb: Number(r.libras) || 0, ayuno: !!r.sin_alimentacion, precio: Number(r.precio_saco) || 0 }) })
-    const bvDe = {}; (bv || []).forEach(r => { if (!bvDe[r.ciclo_id]) bvDe[r.ciclo_id] = { fuente: r.fuente, valor_lb: Number(r.valor_lb), fecha_ref: r.fecha_ref, validada_en: r.validada_en, validada_por: r.validada_por } })
+    const bvDe = {}; (bv || []).forEach(r => { if (!bvDe[r.ciclo_id]) bvDe[r.ciclo_id] = { fuente: r.fuente, valor_lb: Number(r.valor_lb), ventana_dias: r.ventana_dias, supuesto_pct: r.supuesto_pct, fecha_ref: r.fecha_ref, validada_en: r.validada_en, validada_por: r.validada_por } })
     const apDe = {}, pendDe = {}; (ap || []).forEach(r => { if (r.estado === 'pendiente') pendDe[r.ciclo_id] = r; else apDe[r.ciclo_id] = r })
     // Patrón de finca + su auditoría (quién lo editó por última vez y cuándo).
     const patF = {}; let patPor = null, patEn = null
@@ -573,9 +580,9 @@ export default function Estimacion({ finca, esJefe, nombre }) {
   // Biomasa seleccionada: la validada (si existe y sigue VIGENTE), si no la de consumo.
   const vald = valida[sel]
   const v = fila ? fila.ventana : null
-  const vig = (vald && est && fila) ? vigenciaDe(vald, fila, est.biomasaConsumo, hasta) : null
+  const vig = (vald && est && fila) ? vigenciaDe(vald, fila, (ventanas.find(w => w.n === vald.ventana_dias) || { bio: est.biomasaConsumo }).bio, hasta) : null
   const valdOk = !!(vald && (!vig || vig.vigente))     // validación vigente
-  const biomasaSel = valdOk ? vald.valor_lb : (est ? est.biomasaConsumo : 0)
+  const biomasaSel = valdOk ? base100(vald) : (est ? est.biomasaConsumo : 0)
   const fuenteUsada = valdOk ? 'validada manualmente' : 'por consumo'
   // Etiqueta de procedencia: validada (usuario + fecha) o el nivel de confianza por consumo.
   const notaBio = valdOk
@@ -610,11 +617,14 @@ export default function Estimacion({ finca, esJefe, nombre }) {
   async function validarBiomasa(fuenteArg) {
     const fuente = fuenteArg || fuenteSel
     let valor = fuente === 'consumo' ? est.biomasaConsumo : fuente === 'densidad' ? est.biomasaDensidad : Number(String(aprobTxt).replace(',', '.'))
+    // Por consumo se guarda el escenario elegido: la ventana (7/14/21) y el % (100 a 70).
+    const esc = fuente === 'consumo' ? { ventana_dias: ventanaDias, supuesto_pct: celdaAct.fila } : { ventana_dias: null, supuesto_pct: null }
+    if (esc.supuesto_pct) valor = valor * esc.supuesto_pct / 100
     if (!(valor > 0)) { setAviso({ tipo: 'error', texto: 'Pon un valor de biomasa válido.' }); return }
     const { error } = await supabase.schema('produccion').from('biomasa_validada')
-      .insert({ ciclo_id: sel, fecha_ref: hasta, fuente, valor_lb: valor, validada_por: userId })
+      .insert({ ciclo_id: sel, fecha_ref: hasta, fuente, valor_lb: valor, ...esc, validada_por: userId })
     if (error) { setAviso({ tipo: 'error', texto: msgError(error, 'validar la biomasa') }); return }
-    setValida(v => ({ ...v, [sel]: { fuente, valor_lb: valor, fecha_ref: hasta, validada_en: new Date().toISOString(), validada_por: userId, validada_nombre: nombre || null } }))
+    setValida(v => ({ ...v, [sel]: { fuente, valor_lb: valor, ...esc, fecha_ref: hasta, validada_en: new Date().toISOString(), validada_por: userId, validada_nombre: nombre || null } }))
     setAviso({ tipo: 'ok', texto: 'Biomasa validada.' })
   }
   async function quitarValidacion() {
@@ -774,7 +784,7 @@ export default function Estimacion({ finca, esJefe, nombre }) {
   const recoFila = 100
   const hayReco = !bloqueado
   const apRec = aplicado[sel] || null
-  const celdaAct = celda || (apRec ? { fila: apRec.fila_pct, inten: apRec.intensidad } : { fila: recoFila, inten: recoInten })
+  const celdaAct = celda || (apRec ? { fila: apRec.fila_pct, inten: apRec.intensidad } : { fila: (valdOk && vald.supuesto_pct) || recoFila, inten: recoInten })
   // Van aquí porque dependen de celdaAct.
   const sacosDia = bio => bio * est.plan[celdaAct.inten].tasaDia / 100 / PARAM.pesoSaco
   const filasSupuesto = est ? [['Biomasa (lb)', s => miles(s.bio)], ['Sobrevivencia', s => pct0(s.sob)], ['Lb / Hectárea', s => miles(s.ha)], ['FCR parcial', s => s.fcr > 0 ? num2(s.fcr) : '—'], [`Sacos/día · intensidad ${intenLbl(celdaAct.inten)}`, s => num1(sacosDia(s.bio))]] : []
@@ -1200,7 +1210,7 @@ export default function Estimacion({ finca, esJefe, nombre }) {
           <Kpi k="Gramaje hoy" v={num1(fila.gramaje)} u="g" />
           <Kpi k="Días de cultivo" v={String(fila.dias)} />
           <Kpi k="Días restantes" v={ccEval && ccDias == null && ccProy.length ? '70+' : num1(diasRest)} color={AZUL} nota={ccEval && ccDias == null && ccProy.length ? `no llega a ${num1(meta)} g en 10 semanas` : `llegaría en el día ${num1(diaLlega)}`} />
-          <Kpi k="Biomasa seleccionada" v={miles(biomasaSel)} u="lb" nota={notaBio} notaColor={valdOk ? (difGrande ? AMBAR : AZUL) : (confianza === 'alta' ? VERDE : AMBAR)} />
+          <Kpi k="Biomasa seleccionada" v={miles(biomasaAsumida)} u="lb" nota={notaBio} notaColor={valdOk ? (difGrande ? AMBAR : AZUL) : (confianza === 'alta' ? VERDE : AMBAR)} />
           <KpiBalanceado fila={fila} hasta={hasta} />
         </div>
 
@@ -1384,7 +1394,7 @@ export default function Estimacion({ finca, esJefe, nombre }) {
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px', background: '#e7f6ef', border: '0.5px solid #bfe6d2', borderRadius: '10px', padding: '11px 13px', flexWrap: 'wrap' }}>
                   <span style={{ width: '22px', height: '22px', borderRadius: '50%', background: VERDE, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, flex: '0 0 auto', fontSize: '12px' }}>✓</span>
                   <div style={{ flex: 1, minWidth: '180px' }}>
-                    <div style={{ fontSize: '13px', fontWeight: 500, color: '#0F6E56' }}>Guardado · {miles(biomasaAsumida)} lb <span style={{ fontWeight: 400, fontSize: '11px' }}>({celdaAct.fila}% de la oficial)</span></div>
+                    <div style={{ fontSize: '13px', fontWeight: 500, color: '#0F6E56' }}>Guardado · {miles(vald.valor_lb)} lb <span style={{ fontWeight: 400, fontSize: '11px' }}>({vald.supuesto_pct ? `${vald.ventana_dias} días · ${vald.supuesto_pct}%` : 'sin escenario registrado'})</span></div>
                     <div style={{ fontSize: '11px', color: '#3d7a63' }}>Validó {vald.validada_nombre || '—'} · {vald.validada_en ? fechaHora(vald.validada_en) : (vald.fecha_ref ? corta(vald.fecha_ref) : '—')}</div>
                   </div>
                   <button onClick={quitarValidacion} style={{ ...inp, cursor: 'pointer', fontWeight: 500, color: AZUL, borderColor: '#bcd3ec', padding: '6px 14px' }}>Editar</button>
@@ -1396,7 +1406,7 @@ export default function Estimacion({ finca, esJefe, nombre }) {
                 elige en la tabla de arriba, así que aquí solo se guarda. */}
             {esJefe && !valdOk && (
               <div style={{ borderTop: '0.5px solid #eef3f7', marginTop: '13px', paddingTop: '13px', display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-                <button onClick={() => validarBiomasa('consumo')} style={btnAzul}>Guardar · {miles(biomasaAsumida)} lb</button>
+                <button onClick={() => validarBiomasa('consumo')} style={btnAzul}>Guardar · {miles(biomasaAsumida)} lb ({ventanaDias} días · {celdaAct.fila}%)</button>
                 <span style={{ fontSize: '11.5px', color: '#9fb0bf' }}>Se guarda quién la validó y cuándo. Desde ahí se recalculan sacos, FCR, costos y tolvas.</span>
               </div>
             )}
