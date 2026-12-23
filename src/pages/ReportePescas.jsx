@@ -47,13 +47,30 @@ export function calcular(x) {
   }
 }
 
+// Margen en el que "lo recibido + repaño" se considera igual a lo anotado en finca.
+const MARGEN_RECIBIDO = 0.03
+
+// Suma lo que dicen las guías de Costa Logistics y el repaño. Cuando hay libras recibidas,
+// el costo por libra se calcula con lo recibido + repaño; si no, con las libras de finca.
+export function conRecibidas(r, x) {
+  const recibidas = num(x?.recibidas) || null
+  const repano = num(x?.repano) || 0
+  const lbCosto = recibidas ? recibidas + repano : r.libras
+  const difRec = recibidas && !r.pendiente ? r.libras - recibidas - repano : null
+  return {
+    ...r, recibidas, repano, guias: x?.guias || 0, lbCosto, difRec,
+    revisarRec: difRec != null && Math.abs(difRec) / r.libras > MARGEN_RECIBIDO,
+    cpl: r.costo > 0 && lbCosto > 0 ? r.costo / lbCosto : null,
+  }
+}
+
 // Promedios de un grupo de pescas (para los KPI y los laboratorios).
 export function resumir(rows) {
   const con = rows.filter(r => !r.pendiente)
   const lib = con.reduce((t, r) => t + r.libras, 0)
   const ha = con.reduce((t, r) => t + (r.ha || 0), 0)
-  const cc = con.filter(r => r.costo > 0)
-  const libC = cc.reduce((t, r) => t + r.libras, 0)
+  const cc = rows.filter(r => r.costo > 0 && r.lbCosto > 0)
+  const libC = cc.reduce((t, r) => t + r.lbCosto, 0)
   const sob = con.filter(r => r.sobrev != null && !r.sospechosa)
   const fca = con.filter(r => r.fca > 0 && r.fca < 3)
   const prom = (a, f) => (a.length ? a.reduce((t, r) => t + f(r), 0) / a.length : null)
@@ -83,7 +100,7 @@ const th = { padding: '8px 8px', fontWeight: 500, fontSize: '11px', color: GRIS,
 const td = { padding: '10px 8px', fontSize: '13px', textAlign: 'right', borderTop: '0.5px solid #eef3f7', whiteSpace: 'nowrap', color: NAVY }
 const izq = { textAlign: 'left' }
 // Número editable en línea: clic → caja → Guardar. vacío = sin dato.
-function EditNum({ valor, texto, ph, etiqueta, onGuardar, vacioTxt }) {
+function EditNum({ valor, texto, ph, etiqueta, onGuardar, vacioTxt, ceroVale }) {
   const [abierto, setAbierto] = useState(false)
   const [v, setV] = useState('')
   const [bus, setBus] = useState(false)
@@ -92,7 +109,7 @@ function EditNum({ valor, texto, ph, etiqueta, onGuardar, vacioTxt }) {
   const guardar = async e => {
     e.stopPropagation()
     const n = Number(String(v).replace(/\./g, '').replace(',', '.'))
-    if (!(n > 0)) { setErr('Pon un número mayor que cero'); return }
+    if (!(n > 0 || (ceroVale && String(v).trim() === '0'))) { setErr('Pon un número mayor que cero'); return }
     setBus(true); const m = await onGuardar(n); setBus(false)
     if (m) setErr(m); else setAbierto(false)
   }
@@ -235,7 +252,7 @@ function Detalle({ r, raleos = [] }) {
   )
 }
 
-function TablaPescas({ rows, aflojes, onLibras }) {
+function TablaPescas({ rows, aflojes, onLibras, onRepano }) {
   const [abierta, setAbierta] = useState(null)
   const [orden, setOrden] = useState({ k: 'fecha_cosecha', dir: -1 })
   const val = (r, k) => (k === 'finca' || k === 'piscina' || k === 'laboratorio') ? String(r[k] || '').toLowerCase() : (r[k] ?? -Infinity)
@@ -252,7 +269,7 @@ function TablaPescas({ rows, aflojes, onLibras }) {
   )
   return (
     <div style={caja}>
-      <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '1650px' }}>
+      <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '1950px' }}>
         <thead>
           <tr>
             <H k="finca" izquierda extra={{ paddingLeft: '16px' }}>Finca</H>
@@ -267,6 +284,9 @@ function TablaPescas({ rows, aflojes, onLibras }) {
             <H k="g" t="Peso del último muestreo antes de pescar">Gramaje</H>
             <H k="afloje" t="Libras de aflojes (raleos) de este cultivo">Lb afloje</H>
             <H k="libras" t="Libras de la pesca final + las de aflojes">Lb totales</H>
+            <H k="recibidas" t="Suma de las guías de Costa Logistics durante el cultivo (se llena sola)">Lb recibidas</H>
+            <H k="repano" t="Libras que no pasan por Costa Logistics: venta local">Repaño</H>
+            <H k="difRec" t="Lb totales − recibidas − repaño">Diferencia</H>
             <H k="lbHa">Lb/ha</H>
             <H k="estimado" t="Biomasa validada en Estimación antes de pescar">Estimado</H>
             <th style={th} title="Con qué ventana de consumo y qué porcentaje se guardó la estimación">Escenario</th>
@@ -274,7 +294,7 @@ function TablaPescas({ rows, aflojes, onLibras }) {
             <th style={th} title="Recalculado ahora: la combinación que más se habría acercado a lo pescado">Más cercano</th>
             <H k="sobrev" t="Libras pescadas ÷ (gramaje × animales que entraron a engorde)">Sobrev.</H>
             <H k="fca" t="Alimento ÷ libras producidas (descuenta lo que entró por transferencia)">FCA</H>
-            <H k="cpl" extra={{ paddingRight: '16px' }}>Costo/lb</H>
+            <H k="cpl" t="Con las libras recibidas + repaño; si aún no hay recibidas, con las de finca" extra={{ paddingRight: '16px' }}>Costo/lb</H>
           </tr>
         </thead>
         <tbody>
@@ -299,6 +319,14 @@ function TablaPescas({ rows, aflojes, onLibras }) {
                     etiqueta="Cargar o corregir las libras totales (pesca + aflojes)" onGuardar={n => onLibras(r.ciclo_id, n, r.afloje)} />
                   {r.sospechosa && <span style={{ color: ROJO, fontSize: '11px' }} title="Las libras no cuadran con los animales y el gramaje: revisar si están bien digitadas"> · revisar</span>}
                 </td>
+                <td style={td}>{r.recibidas ? <span title={`${r.guias} ${r.guias === 1 ? 'guía' : 'guías'}`}>{n0(r.recibidas)}</span> : vacio}</td>
+                <td style={td}>
+                  <EditNum valor={r.repano || null} texto={r.repano ? n0(r.repano) : null} ph="Libras" vacioTxt="+ Repaño" ceroVale
+                    etiqueta="Cargar o corregir el repaño (0 lo borra)" onGuardar={n => onRepano(r.ciclo_id, n)} />
+                </td>
+                <td style={{ ...td, color: r.revisarRec ? ROJO : VERDE, fontWeight: r.revisarRec ? 600 : 400 }}>
+                  {r.difRec == null ? vacio : <span title={r.revisarRec ? 'No cuadra: revisar guías, repaño o libras de finca' : 'Cuadra'}>{r.difRec > 0 ? '+' : r.difRec < 0 ? '−' : ''}{n0(Math.abs(r.difRec))}{r.revisarRec ? <span style={{ fontSize: '11px' }}> · revisar</span> : ' ✓'}</span>}
+                </td>
                 <td style={td}>{r.lbHa != null ? n0(r.lbHa) : vacio}</td>
                 <td style={td}>{r.estimado != null ? n0(r.estimado) : vacio}</td>
                 <td style={td}>{r.estimado == null ? vacio : r.guardada ? escTxt(r.guardada) : <span style={{ color: '#aab8c6', fontSize: '11.5px' }} title="Se guardó antes de que se registrara el escenario">sin dato</span>}</td>
@@ -306,9 +334,11 @@ function TablaPescas({ rows, aflojes, onLibras }) {
                 <td style={td}>{r.sim && !r.sospechosa ? <span title={`Habría estimado ${n0(r.sim.bio[r.sim.mejor.k])} lb al ${corta(r.sim.corte)}`}>{escTxt(r.sim.mejor)} <span style={{ color: colorDif(r.sim.dif[r.sim.mejor.k]) }}>{pct(r.sim.dif[r.sim.mejor.k], true)}</span></span> : vacio}</td>
                 <td style={td}>{r.sobrev != null ? pct(r.sobrev) : vacio}</td>
                 <td style={td}>{r.fca > 0 && !r.pendiente ? (r.fca >= 3 ? <span style={{ color: AMBAR }} title="Parece alto: revisar alimento o transferencias">{n2(r.fca)} · revisar</span> : n2(r.fca)) : vacio}</td>
-                <td style={{ ...td, paddingRight: '16px' }}>{r.cpl > 0 && !r.pendiente ? usd(r.cpl) : vacio}</td>
+                <td style={{ ...td, paddingRight: '16px' }} title={r.recibidas ? `Calculado con lo recibido${r.repano ? ' + repaño' : ''}: ${n0(r.lbCosto)} lb` : 'Calculado con las libras de finca (todavía no hay recibidas)'}>
+                  {r.cpl > 0 ? <>{usd(r.cpl)}<div style={{ fontSize: '10.5px', color: r.revisarRec ? ROJO : GRIS }}>{r.recibidas ? 'recibido' : 'finca'}</div></> : vacio}
+                </td>
               </tr>
-              {abierta === r.ciclo_id && <tr><td colSpan={20} style={{ padding: 0 }}><Detalle r={r} raleos={aflojes.filter(a => a.ciclo_id === r.ciclo_id)} /></td></tr>}
+              {abierta === r.ciclo_id && <tr><td colSpan={23} style={{ padding: 0 }}><Detalle r={r} raleos={aflojes.filter(a => a.ciclo_id === r.ciclo_id)} /></td></tr>}
             </Fragment>
           ))}
         </tbody>
@@ -479,6 +509,11 @@ export default function ReportePescas({ fincas = [] }) {
     if (error) return error.message
     soloRecarga.current = true; setRecarga(x => x + 1); return null
   }
+  const guardarRepano = async (cicloId, libras) => {
+    const { error } = await supabase.schema('produccion').rpc('fn_guardar_repano', { p_ciclo: cicloId, p_libras: libras })
+    if (error) return error.message
+    soloRecarga.current = true; setRecarga(x => x + 1); return null
+  }
   const guardarRaleo = async (eventoId, libras, gramaje) => {
     const { error } = await supabase.schema('produccion').rpc('fn_corregir_raleo', { p_evento: eventoId, p_libras: libras, p_gramaje: gramaje })
     if (error) return error.message
@@ -501,10 +536,21 @@ export default function ReportePescas({ fincas = [] }) {
     cargarHistorial(pescas).then(h => { if (vivo) setHistorial(h) }).catch(e => { if (vivo) { setHistorial({}); setError(e.message) } })
     return () => { vivo = false }
   }, [pescas])
+  const [recibidas, setRecibidas] = useState({})
+  useEffect(() => {
+    let vivo = true
+    if (!pescas?.length) return
+    supabase.schema('produccion').rpc('fn_reporte_recibidas', { p_ciclos: pescas.map(p => p.ciclo_id) }).then(({ data, error }) => {
+      if (!vivo) return
+      if (error) { setError(error.message); return }
+      setRecibidas(Object.fromEntries((data || []).map(x => [x.ciclo_id, x])))
+    })
+    return () => { vivo = false }
+  }, [pescas])
   const rows = useMemo(() => datos.map(x => {
     const r = calcular(x), h = historial?.[r.ciclo_id]
-    return { ...r, guardada: h?.guardada || null, sim: h?.sim && !r.sospechosa ? h.sim : null }
-  }), [datos, historial])
+    return conRecibidas({ ...r, guardada: h?.guardada || null, sim: h?.sim && !r.sospechosa ? h.sim : null }, recibidas[r.ciclo_id])
+  }), [datos, historial, recibidas])
   const s = useMemo(() => resumir(rows), [rows])
   const todasFincas = !unaFinca
 
@@ -520,6 +566,8 @@ export default function ReportePescas({ fincas = [] }) {
       { titulo: 'Fecha pesca', valor: r => r.fecha_cosecha }, { titulo: 'Días engorde', valor: r => r.dias_engorde },
       { titulo: 'Gramaje', valor: r => r.g }, { titulo: 'Libras cosecha', valor: r => r.libras_cosecha },
       { titulo: 'Libras raleo', valor: r => r.libras_raleo }, { titulo: 'Libras totales', valor: r => r.libras },
+      { titulo: 'Lb recibidas', valor: r => r.recibidas ?? '' }, { titulo: 'Repaño lb', valor: r => r.repano || '' },
+      { titulo: 'Diferencia lb', valor: r => r.difRec != null ? Math.round(r.difRec) : '' },
       { titulo: 'Lb/ha', valor: r => r.lbHa != null ? Math.round(r.lbHa) : '' },
       { titulo: 'Estimado lb', valor: r => r.estimado != null ? Math.round(r.estimado) : '' },
       { titulo: 'Escenario guardado', valor: r => r.guardada ? escTxt(r.guardada) : '' },
@@ -528,7 +576,7 @@ export default function ReportePescas({ fincas = [] }) {
       { titulo: 'Real vs estimado %', valor: r => r.dif != null ? n1(r.dif * 100) : '' },
       { titulo: 'Sobrevivencia %', valor: r => r.sobrev != null ? n1(r.sobrev * 100) : '' },
       { titulo: 'FCA', valor: r => r.fca }, { titulo: 'Alimento lb', valor: r => r.alimento },
-      { titulo: 'Balanceado', valor: r => r.balanceado }, { titulo: 'Costo total', valor: r => r.costo }, { titulo: 'Costo/lb', valor: r => r.cpl },
+      { titulo: 'Balanceado', valor: r => r.balanceado }, { titulo: 'Costo total', valor: r => r.costo }, { titulo: 'Costo/lb', valor: r => r.cpl }, { titulo: 'Libras usadas en costo/lb', valor: r => r.lbCosto || '' },
     ], rows)
   }
 
@@ -567,7 +615,7 @@ export default function ReportePescas({ fincas = [] }) {
             <>
               <Comparacion rows={rows} todasFincas={todasFincas} />
               <Aciertos rows={rows} historial={historial} />
-              <TablaPescas rows={rows} aflojes={aflojesVis} onLibras={guardarLibras} />
+              <TablaPescas rows={rows} aflojes={aflojesVis} onLibras={guardarLibras} onRepano={guardarRepano} />
             </>
           ) : <TablaLabs rows={rows} />}
         </>
