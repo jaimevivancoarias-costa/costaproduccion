@@ -4,7 +4,7 @@ import { corta, hoyISO, MESES } from '../lib/fechas'
 import { descargarCSV } from '../lib/exportar'
 import { Seg } from '../components/controles'
 import { cargarHistorial } from '../lib/historialDatos'
-import { porFinca, VENTANAS, SUPUESTOS } from '../lib/historialEstimacion'
+import { porFinca, conReal, VENTANAS, SUPUESTOS } from '../lib/historialEstimacion'
 
 // Reporte de pescas: cómo terminó cada cosecha (fases, resultado, costo) y cómo se
 // compara con lo que decía la estimación. Tres vistas: Pescas, Aflojes (raleos) y
@@ -50,32 +50,45 @@ export function calcular(x) {
 // Margen en el que "lo recibido + repaño" se considera igual a lo anotado en finca.
 const MARGEN_RECIBIDO = 0.03
 
-// Suma lo que dicen las guías de Costa Logistics y el repaño. Cuando hay libras recibidas,
-// el costo por libra se calcula con lo recibido + repaño; si no, con las libras de finca.
+// Cuando Costa Logistics ya tiene libras recibidas, TODO (Lb/ha, sobrevivencia, FCA, real vs
+// estimado y costo por libra) se calcula con recibidas + repaño. Sin guías, con las de finca.
+// r.libras sigue siendo lo anotado en finca, para mostrarlo y compararlo.
 export function conRecibidas(r, x) {
   const recibidas = num(x?.recibidas) || null
   const repano = num(x?.repano) || 0
-  const lbCosto = recibidas ? recibidas + repano : r.libras
+  const lbFinal = recibidas ? recibidas + repano : (r.pendiente ? 0 : r.libras)
+  const hay = lbFinal > 0
   const difRec = recibidas && !r.pendiente ? r.libras - recibidas - repano : null
+  const sobrev = hay && r.g > 0 && r.animales > 0 ? lbFinal * G_LB / (r.g * r.animales) : null
+  // FCA = alimento ÷ libras producidas; "producidas" descuenta lo que entró por transferencia.
+  let fca = r.fca
+  if (recibidas) {
+    const entrada = r.animales > 0 && num(r.gramaje_transf) ? r.animales * num(r.gramaje_transf) / G_LB : 0
+    const producidas = r.fca > 0 && !r.pendiente ? r.alimento / r.fca + lbFinal - r.libras : lbFinal - entrada
+    fca = r.alimento > 0 && producidas > 0 ? r.alimento / producidas : null
+  }
   return {
-    ...r, recibidas, repano, guias: x?.guias || 0, lbCosto, difRec,
+    ...r, recibidas, repano, guias: x?.guias || 0, lbFinal, difRec, sobrev, fca,
     revisarRec: difRec != null && Math.abs(difRec) / r.libras > MARGEN_RECIBIDO,
-    cpl: r.costo > 0 && lbCosto > 0 ? r.costo / lbCosto : null,
+    lbHa: hay && r.ha > 0 ? lbFinal / r.ha : null,
+    dif: hay && r.estimado > 0 ? lbFinal / r.estimado - 1 : null,
+    cpl: r.costo > 0 && hay ? r.costo / lbFinal : null,
+    sospechosa: sobrev != null && (sobrev > 1.05 || sobrev < 0.3),
   }
 }
 
 // Promedios de un grupo de pescas (para los KPI y los laboratorios).
 export function resumir(rows) {
-  const con = rows.filter(r => !r.pendiente)
-  const lib = con.reduce((t, r) => t + r.libras, 0)
+  const con = rows.filter(r => r.lbFinal > 0)
+  const lib = con.reduce((t, r) => t + r.lbFinal, 0)
   const ha = con.reduce((t, r) => t + (r.ha || 0), 0)
-  const cc = rows.filter(r => r.costo > 0 && r.lbCosto > 0)
-  const libC = cc.reduce((t, r) => t + r.lbCosto, 0)
+  const cc = con.filter(r => r.costo > 0)
+  const libC = cc.reduce((t, r) => t + r.lbFinal, 0)
   const sob = con.filter(r => r.sobrev != null && !r.sospechosa)
   const fca = con.filter(r => r.fca > 0 && r.fca < 3)
   const prom = (a, f) => (a.length ? a.reduce((t, r) => t + f(r), 0) / a.length : null)
   const vs = con.filter(r => r.dif != null)
-  const real = vs.reduce((t, r) => t + r.libras, 0)
+  const real = vs.reduce((t, r) => t + r.lbFinal, 0)
   const est = vs.reduce((t, r) => t + r.estimado, 0)
   return {
     n: rows.length, pend: rows.length - con.length, lib, lbHa: ha > 0 ? lib / ha : null,
@@ -212,7 +225,7 @@ function Comparacion({ rows, todasFincas }) {
   return (
     <Plegable titulo="Cómo terminó vs la estimación" nota={`${vs.length} ${vs.length === 1 ? 'pesca' : 'pescas'} con estimación`}>
       <div style={{ fontSize: '12px', color: GRIS, marginBottom: '12px' }}>
-        Libras pescadas contra la biomasa que se validó en Estimación antes de pescar. A la izquierda: salió menos de lo esperado.
+        Libras recibidas + repaño (o las de finca si aún no hay guías) contra la biomasa que se validó en Estimación antes de pescar. A la izquierda: salió menos de lo esperado.
       </div>
       {vs.map(r => {
         const w = Math.abs(r.dif) / max * 50
@@ -226,7 +239,7 @@ function Comparacion({ rows, todasFincas }) {
             </div>
             <div style={{ fontSize: '12.5px' }}>
               <b style={{ color: c, fontWeight: 600 }}>{pct(r.dif, true)}</b>
-              <span style={{ color: GRIS }}> · {n0(r.libras)} vs {n0(r.estimado)} lb</span>
+              <span style={{ color: GRIS }}> · {n0(r.lbFinal)} vs {n0(r.estimado)} lb</span>
             </div>
           </div>
         )
@@ -290,9 +303,9 @@ function TablaPescas({ rows, aflojes, onLibras, onRepano }) {
             <H k="estimado" t="Biomasa validada en Estimación antes de pescar. Abajo: con qué escenario se guardó">Estimado</H>
             <H k="dif">Real vs est.</H>
             <th style={th} title="Recalculado ahora: la combinación que más se habría acercado a lo pescado">Más cercano</th>
-            <H k="sobrev" t="Libras pescadas ÷ (gramaje × animales que entraron a engorde)">Sobrev.</H>
+            <H k="sobrev" t="Recibidas + repaño (o libras de finca) ÷ (gramaje × animales que entraron a engorde)">Sobrev.</H>
             <H k="fca" t="Alimento ÷ libras producidas (descuenta lo que entró por transferencia)">FCA</H>
-            <H k="cpl" t="Con las libras recibidas + repaño; si aún no hay recibidas, con las de finca" extra={{ paddingRight: '10px' }}>Costo/lb</H>
+            <H k="cpl" t="Costo total ÷ (recibidas + repaño); si aún no hay recibidas, ÷ libras de finca. Igual Lb/ha, sobrevivencia, FCA y real vs est." extra={{ paddingRight: '10px' }}>Costo/lb</H>
           </tr>
         </thead>
         <tbody>
@@ -313,7 +326,7 @@ function TablaPescas({ rows, aflojes, onLibras, onRepano }) {
                   <EditNum valor={r.pendiente ? null : r.libras} texto={r.pendiente ? null : n0(r.libras)} ph="Total" vacioTxt="+ Libras"
                     etiqueta="Cargar o corregir las libras totales (pesca + aflojes)" onGuardar={n => onLibras(r.ciclo_id, n, r.afloje)} />
                   {r.afloje > 0 && <Sub>afloje {n0(r.afloje)}</Sub>}
-                  {r.sospechosa && <Sub color={ROJO}><span title="Las libras no cuadran con los animales y el gramaje: revisar si están bien digitadas">revisar</span></Sub>}
+                  {r.sospechosa && !r.recibidas && <Sub color={ROJO}><span title="Las libras no cuadran con los animales y el gramaje: revisar si están bien digitadas">revisar</span></Sub>}
                 </td>
                 <td style={td}>{r.recibidas ? <span title={`${r.guias} ${r.guias === 1 ? 'guía' : 'guías'}`}>{n0(r.recibidas)}</span> : vacio}</td>
                 <td style={td}>
@@ -328,8 +341,8 @@ function TablaPescas({ rows, aflojes, onLibras, onRepano }) {
                 <td style={{ ...td, fontWeight: 500, color: r.dif != null ? colorDif(r.dif) : NAVY }}>{r.dif != null ? pct(r.dif, true) : vacio}</td>
                 <td style={td}>{r.sim && !r.sospechosa ? <span title={`Habría estimado ${n0(r.sim.bio[r.sim.mejor.k])} lb al ${corta(r.sim.corte)}`}>{escTxt(r.sim.mejor)}<Sub color={colorDif(r.sim.dif[r.sim.mejor.k])}>{pct(r.sim.dif[r.sim.mejor.k], true)}</Sub></span> : vacio}</td>
                 <td style={td}>{r.sobrev != null ? pct(r.sobrev) : vacio}</td>
-                <td style={td}>{r.fca > 0 && !r.pendiente ? (r.fca >= 3 ? <span style={{ color: AMBAR }} title="Parece alto: revisar alimento o transferencias">{n2(r.fca)}<Sub color={AMBAR}>revisar</Sub></span> : n2(r.fca)) : vacio}</td>
-                <td style={{ ...td, paddingRight: '10px' }} title={r.recibidas ? `Calculado con lo recibido${r.repano ? ' + repaño' : ''}: ${n0(r.lbCosto)} lb` : 'Calculado con las libras de finca (todavía no hay recibidas)'}>
+                <td style={td}>{r.fca > 0 ? (r.fca >= 3 ? <span style={{ color: AMBAR }} title="Parece alto: revisar alimento o transferencias">{n2(r.fca)}<Sub color={AMBAR}>revisar</Sub></span> : n2(r.fca)) : vacio}</td>
+                <td style={{ ...td, paddingRight: '10px' }} title={r.recibidas ? `Calculado con lo recibido${r.repano ? ' + repaño' : ''}: ${n0(r.lbFinal)} lb` : 'Calculado con las libras de finca (todavía no hay recibidas)'}>
                   {r.cpl > 0 ? <>{usd(r.cpl)}<Sub color={r.revisarRec ? ROJO : GRIS}>{r.recibidas ? 'recibido' : 'finca'}</Sub></> : vacio}
                 </td>
               </tr>
@@ -544,7 +557,10 @@ export default function ReportePescas({ fincas = [] }) {
   }, [pescas])
   const rows = useMemo(() => datos.map(x => {
     const r = calcular(x), h = historial?.[r.ciclo_id]
-    return conRecibidas({ ...r, guardada: h?.guardada || null, sim: h?.sim && !r.sospechosa ? h.sim : null }, recibidas[r.ciclo_id])
+    const f = conRecibidas({ ...r, guardada: h?.guardada || null }, recibidas[r.ciclo_id])
+    // La simulación usa lo mismo que el resto: se le suma la diferencia entre lo recibido y lo de finca.
+    const sim = h?.sim && !f.sospechosa ? conReal(h.sim, f.lbFinal - (r.pendiente ? Number(x.libras_cosecha) || 0 : r.libras)) : null
+    return { ...f, sim }
   }), [datos, historial, recibidas])
   const s = useMemo(() => resumir(rows), [rows])
   const todasFincas = !unaFinca
@@ -570,8 +586,8 @@ export default function ReportePescas({ fincas = [] }) {
       { titulo: 'Más cercano: real vs estimado %', valor: r => r.sim ? n1(r.sim.dif[r.sim.mejor.k] * 100) : '' },
       { titulo: 'Real vs estimado %', valor: r => r.dif != null ? n1(r.dif * 100) : '' },
       { titulo: 'Sobrevivencia %', valor: r => r.sobrev != null ? n1(r.sobrev * 100) : '' },
-      { titulo: 'FCA', valor: r => r.fca }, { titulo: 'Alimento lb', valor: r => r.alimento },
-      { titulo: 'Balanceado', valor: r => r.balanceado }, { titulo: 'Costo total', valor: r => r.costo }, { titulo: 'Costo/lb', valor: r => r.cpl }, { titulo: 'Libras usadas en costo/lb', valor: r => r.lbCosto || '' },
+      { titulo: 'FCA', valor: r => r.fca != null ? Math.round(r.fca * 1000) / 1000 : '' }, { titulo: 'Alimento lb', valor: r => r.alimento },
+      { titulo: 'Balanceado', valor: r => r.balanceado }, { titulo: 'Costo total', valor: r => r.costo }, { titulo: 'Costo/lb', valor: r => r.cpl }, { titulo: 'Libras usadas en los cálculos', valor: r => r.lbFinal || '' },
     ], rows)
   }
 
