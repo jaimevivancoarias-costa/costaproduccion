@@ -328,8 +328,9 @@ function TablaPescas({ rows, aflojes, onLibras, onRepano }) {
                   {r.afloje > 0 && <Sub>afloje {n0(r.afloje)}</Sub>}
                   {r.sospechosa && !r.recibidas && <Sub color={ROJO}><span title="Las libras no cuadran con los animales y el gramaje: revisar si están bien digitadas">revisar</span></Sub>}
                 </td>
-                <td style={td}>{r.recibidas ? <span title={`Se llenó solo con ${r.guias} ${r.guias === 1 ? 'guía' : 'guías'} de Costa Logistics`}>{n0(r.recibidas)}
-                  <Sub color={VERDE}><span style={{ display: 'inline-block', background: '#e7f6ef', borderRadius: '999px', padding: '1px 7px', whiteSpace: 'nowrap' }}>✓ Costa Log.</span></Sub></span> : vacio}</td>
+                <td style={td}>{r.recibidas ? <span title={`Se llenó solo con ${r.guias} ${r.guias === 1 ? 'guía' : 'guías'} de Costa Logistics`} style={{ position: 'relative' }}>{n0(r.recibidas)}
+                  {/* Fuera del flujo para que el número quede alineado con los demás. */}
+                  <span style={{ position: 'absolute', top: '100%', right: 0, marginTop: '1px', fontSize: '7.5px', lineHeight: '10px', color: '#7fae9d', whiteSpace: 'nowrap' }}>✓ Costa Log.</span></span> : vacio}</td>
                 <td style={td}>
                   <EditNum valor={r.repano || null} texto={r.repano ? n0(r.repano) : null} ph="Libras" vacioTxt="+ Repaño" ceroVale
                     etiqueta="Cargar o corregir el repaño (0 lo borra)" onGuardar={n => onRepano(r.ciclo_id, n)} />
