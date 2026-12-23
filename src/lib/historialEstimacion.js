@@ -49,6 +49,17 @@ export function simular(d) {
   return { corte, real, bio, dif, mejor }
 }
 
+// La misma simulación medida contra otra cifra real (las libras recibidas + repaño).
+export function conReal(sim, delta) {
+  if (!sim || !delta) return sim
+  const real = sim.real + delta
+  if (!(real > 0)) return null
+  const dif = {}
+  for (const { k } of COMBOS) dif[k] = real / sim.bio[k] - 1
+  const mejor = COMBOS.reduce((a, c) => Math.abs(dif[c.k]) < Math.abs(dif[a.k]) ? c : a)
+  return { ...sim, real, dif, mejor }
+}
+
 // Por finca: el error promedio de cada combinación y la que menos se equivoca.
 export function porFinca(filas) {
   const g = {}
