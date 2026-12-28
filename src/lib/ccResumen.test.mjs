@@ -39,7 +39,9 @@ ok(f.debe && f.debe.min < f.debe.med && f.debe.med < f.debe.max, 'debe comer: m�
 ok(Math.abs(f.fca90 - 104940 / (78000 * 0.9 + 1000)) < 1e-9 && f.fca80 > f.fca90, 'FCA al 90 y 80%')
 ok(filaPiscina({ p, d, x: null, pl: null }).bio === null, 'sin plata → sin biomasa')
 ok(Math.abs(f.lbHaDia - 18150 / 12.8 / 7) < 1e-9, 'lb/ha/día = semana ÷ ha ÷ 7')
-ok(f.bioTolva === 78000 / 24 && Math.abs(f.bioTolva90 - 70200 / 24) < 1e-9 && Math.abs(f.bioTolva80 - 62400 / 24) < 1e-9, 'biomasa por tolva al 100/90/80%')
+const ft = filaPiscina({ p, d, x: { cons14h_lb: 36300, tolvas: 24 }, pl: { bio: 78000 } })
+ok(ft.bioT > 0 && ft.bioT !== 78000 && Math.abs(ft.bioTolva - ft.bioT / 24) < 1e-9 && Math.abs(ft.bioTolva80 - ft.bioT * 0.8 / 24) < 1e-9, 'por tolva: siempre con la de 14 días, no la guardada')
+ok(filaPiscina({ p, d, x: { tolvas: 24 }, pl: { bio: 78000 } }).bioTolva === null, 'sin lectura de los 14 días → sin biomasa por tolva')
 ok(filaPiscina({ p, d, x: { cons7_lb: null, tolvas: 24 }, pl: null }).lbHaDia === null, 'sin lectura de la semana → sin lb/ha/día')
 ok(sumaPorCiclo([{ ciclo_id: 'a', libras: '5' }, { ciclo_id: 'a', libras: 7 }, { ciclo_id: 'b', libras: 1 }]).a === 12, 'suma por ciclo')
 
