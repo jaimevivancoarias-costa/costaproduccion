@@ -267,6 +267,40 @@ function Detalle({ r, raleos = [] }) {
   )
 }
 
+// Totales de una finca, en las mismas columnas que sus pescas.
+function FilaFinca({ finca, rs, abierta, onClick }) {
+  const g = resumir(rs)
+  const suma = f => rs.reduce((t, r) => t + (f(r) || 0), 0)
+  const totales = suma(r => (r.pendiente ? 0 : r.libras)), recibidas = suma(r => r.recibidas), repano = suma(r => r.repano)
+  const conDif = rs.filter(r => r.difRec != null), dif = conDif.reduce((t, r) => t + r.difRec, 0)
+  const revisar = conDif.filter(r => r.revisarRec).length
+  const c = { ...td, fontWeight: 500, background: '#f7f9fb' }
+  const hueco = <td style={c} />
+  return (
+    <tr onClick={onClick} aria-expanded={abierta} style={{ cursor: 'pointer' }}>
+      <td style={{ ...c, ...izq, paddingLeft: '10px', fontWeight: 600 }}>
+        <span style={{ display: 'inline-block', width: '12px', fontSize: '10px', color: GRIS }}>{abierta ? '▾' : '▸'}</span>{finca}
+      </td>
+      <td style={{ ...c, ...izq, color: GRIS, fontWeight: 400 }}>{g.n} {g.n === 1 ? 'pesca' : 'pescas'}</td>
+      {hueco}{hueco}{hueco}{hueco}{hueco}
+      <td style={c}>{g.g != null ? n1(g.g) + ' g' : vacio}</td>
+      <td style={c}>{totales ? n0(totales) : vacio}</td>
+      <td style={c}>{recibidas ? n0(recibidas) : vacio}</td>
+      <td style={c}>{repano ? n0(repano) : vacio}</td>
+      <td style={{ ...c, color: revisar ? ROJO : VERDE }}>
+        {!conDif.length ? vacio : <>{dif > 0 ? '+' : dif < 0 ? '−' : ''}{n0(Math.abs(dif))}{revisar ? <Sub color={ROJO}>{revisar} por revisar</Sub> : ' ✓'}</>}
+      </td>
+      <td style={c}>{g.lbHa != null ? n0(g.lbHa) : vacio}</td>
+      {hueco}
+      <td style={{ ...c, color: g.difTotal != null ? colorDif(g.difTotal) : NAVY }}>{g.difTotal != null ? <>{pct(g.difTotal, true)}<Sub>en {g.nVs}</Sub></> : vacio}</td>
+      {hueco}
+      <td style={c}>{g.sobrev != null ? pct(g.sobrev) : vacio}</td>
+      <td style={c}>{g.fca != null ? n2(g.fca) : vacio}</td>
+      <td style={{ ...c, paddingRight: '10px' }}>{g.cpl != null ? usd(g.cpl) : vacio}</td>
+    </tr>
+  )
+}
+
 function TablaPescas({ rows, aflojes, onLibras, onRepano }) {
   const [abierta, setAbierta] = useState(null)
   const [orden, setOrden] = useState({ k: 'fecha_cosecha', dir: -1 })
@@ -276,6 +310,17 @@ function TablaPescas({ rows, aflojes, onLibras, onRepano }) {
     const c = x < y ? -1 : x > y ? 1 : 0
     return c ? c * orden.dir : String(a.piscina).localeCompare(String(b.piscina), 'es', { numeric: true })
   }), [rows, orden])
+  // Una fila por finca, como en el Resumen: clic y se despliegan sus pescas.
+  const grupos = useMemo(() => {
+    const m = new Map()
+    for (const r of lista) { if (!m.has(r.finca)) m.set(r.finca, []); m.get(r.finca).push(r) }
+    const dir = orden.k === 'finca' ? orden.dir : 1
+    return [...m].sort((a, b) => dir * a[0].localeCompare(b[0], 'es'))
+  }, [lista, orden])
+  // Con una sola finca ya viene abierta.
+  const [cambiadas, setCambiadas] = useState({})
+  const estaAbierta = f => cambiadas[f] ?? grupos.length === 1
+  const todas = grupos.every(([f]) => estaAbierta(f))
   const H = ({ k, children, t, izquierda, extra }) => (
     <th title={t} onClick={() => setOrden(o => o.k === k ? { k, dir: -o.dir } : { k, dir: (k === 'finca' || k === 'piscina' || k === 'laboratorio') ? 1 : -1 })}
       style={{ ...th, ...(izquierda ? izq : null), ...extra, cursor: 'pointer', userSelect: 'none', color: orden.k === k ? NAVY : GRIS }}>
@@ -284,6 +329,12 @@ function TablaPescas({ rows, aflojes, onLibras, onRepano }) {
   )
   return (
     <div style={caja}>
+      {grupos.length > 1 && (
+        <div style={{ textAlign: 'right', padding: '8px 10px 0' }}>
+          <button type="button" onClick={() => setCambiadas(Object.fromEntries(grupos.map(([f]) => [f, !todas])))}
+            style={{ border: 'none', background: 'none', padding: 0, color: AZUL, fontSize: '12.5px', fontWeight: 500, cursor: 'pointer', fontFamily: 'inherit' }}>{todas ? 'Cerrar todas ▴' : 'Abrir todas ▾'}</button>
+        </div>
+      )}
       <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '1080px' }}>
         <thead>
           <tr>
@@ -309,11 +360,14 @@ function TablaPescas({ rows, aflojes, onLibras, onRepano }) {
           </tr>
         </thead>
         <tbody>
-          {lista.map(r => (
+          {grupos.map(([finca, rs]) => (
+            <Fragment key={finca}>
+              <FilaFinca finca={finca} rs={rs} abierta={estaAbierta(finca)} onClick={() => setCambiadas(c => ({ ...c, [finca]: !estaAbierta(finca) }))} />
+              {estaAbierta(finca) && rs.map(r => (
             <Fragment key={r.ciclo_id}>
               <tr onClick={() => setAbierta(abierta === r.ciclo_id ? null : r.ciclo_id)} style={{ cursor: 'pointer' }}>
                 <td style={{ ...td, ...izq, paddingLeft: '10px', color: GRIS }}>
-                  <span style={{ display: 'inline-block', width: '12px', fontSize: '10px' }}>{abierta === r.ciclo_id ? '▾' : '▸'}</span>{r.finca}
+                  <span style={{ display: 'inline-block', width: '12px', fontSize: '10px', marginLeft: '14px' }}>{abierta === r.ciclo_id ? '▾' : '▸'}</span>
                 </td>
                 <td style={{ ...td, ...izq, fontWeight: 500 }}>{r.piscina}</td>
                 <td style={{ ...td, ...izq, whiteSpace: 'normal' }}>{r.laboratorio || vacio}</td>
@@ -349,6 +403,8 @@ function TablaPescas({ rows, aflojes, onLibras, onRepano }) {
                 </td>
               </tr>
               {abierta === r.ciclo_id && <tr><td colSpan={19} style={{ padding: 0 }}><Detalle r={r} raleos={aflojes.filter(a => a.ciclo_id === r.ciclo_id)} /></td></tr>}
+            </Fragment>
+              ))}
             </Fragment>
           ))}
         </tbody>
