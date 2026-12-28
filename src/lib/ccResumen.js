@@ -170,6 +170,16 @@ export function filaPiscina({ p, d, x, pl, mie, mov, origen }) {
     })
     debe = { min: bio * e.plan.BAJO.tasaDia / 100, med: bio * e.plan.MEDIO.tasaDia / 100, max: bio * e.plan.ALTO.tasaDia / 100 }
   }
+  // Tolvas: SIEMPRE la estimación de 14 días (hasta ayer), se haya guardado o no una
+  // estimación, para que todas las piscinas se comparen con la misma regla.
+  let bioT = null
+  if (d && Number(p.peso) > 0 && x?.cons14h_lb != null) {
+    const pl0 = Number(d.pl) > 0 && Number(d.pl) < 15 ? Number(d.pl) : 0.5
+    bioT = estimar({
+      area: ha, gramajeHoy: Number(p.peso), gInicio: d.g_ini != null ? Number(d.g_ini) : pl0,
+      consumoVentana: Number(x.cons14h_lb) / 2, meta: p.meta, finca: cfgFinca(p.finca),
+    }).biomasaConsumo || null
+  }
   const alim = Number(d?.alim_lb) || 0
   // Sobrevivencia por consumo, igual que Estimación: animales que hay en esa biomasa ÷ los sembrados.
   const larva = Number(d?.larva) || 0, gr = Number(p.peso) || 0
@@ -202,9 +212,9 @@ export function filaPiscina({ p, d, x, pl, mie, mov, origen }) {
     vino: mov?.vino || [], salidas: mov?.salio || [], origen: origen || null,
     densHa: Number(p.densidad_ini) || null, densM2: Number(p.densidad_ini) ? Number(p.densidad_ini) / 10000 : null,
     tolvas, lbTolva: tolvas && cons7 != null ? cons7 / 7 / tolvas : null,
-    // Biomasa que le toca a cada tolva, al 100/90/80%.
-    bioTolva: bio && tolvas ? bio / tolvas : null,
-    bioTolva90: bio && tolvas ? bio * 0.9 / tolvas : null, bioTolva80: bio && tolvas ? bio * 0.8 / tolvas : null,
+    // Biomasa que le toca a cada tolva (con la de 14 días), al 100/90/80%.
+    bioT, bioTolva: bioT && tolvas ? bioT / tolvas : null,
+    bioTolva90: bioT && tolvas ? bioT * 0.9 / tolvas : null, bioTolva80: bioT && tolvas ? bioT * 0.8 / tolvas : null,
   }
 }
 

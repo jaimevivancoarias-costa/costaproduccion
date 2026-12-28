@@ -34,7 +34,7 @@ const COLS = [
   { id: 'sob', txt: '100 · 90 · 80%', grupo: 'Sobrevivencia', title: 'Sobrevivencia estimada por consumo (igual que Estimación), con la biomasa al 100%, 90% y 80%. En amarillo si pasa de 105%: revisar datos', v: f => f.sob != null ? <span style={f.sob > 1.05 ? { color: '#B7791F' } : undefined}>{[f.sob, f.sob90, f.sob80].map(v => Math.round(v * 100) + '%').join(' · ')}</span> : vacio },
   { id: 'fca', txt: '100 · 90 · 80%', grupo: 'FCA', title: 'Alimento acumulado ÷ (biomasa al 100/90/80% + raleos)', v: f => f.fca ? `${num2(f.fca)} · ${num2(f.fca90)} · ${num2(f.fca80)}` : vacio },
   { id: 'tolvas', txt: 'N°', grupo: 'Tolvas', title: 'Número de tolvas. Muévelo para ver cómo cambia la biomasa por tolva; solo se guarda con el botón Guardar' },
-  { id: 'bioTolva', txt: '100 · 90 · 80%', grupo: 'Tolvas', title: 'Biomasa por tolva al 100%, 90% y 80%. Verde: menos de 10.000 lb · amarillo: desde 10.000 · rojo: desde 12.000', v: f => <PorTolva f={f} /> },
+  { id: 'bioTolva', txt: <>14 días<br />100 · 90 · 80%</>, grupo: 'Tolvas', title: 'Biomasa por tolva al 100%, 90% y 80%, siempre con la estimación de 14 días (hasta ayer). Verde: menos de 10.000 lb · amarillo: desde 10.000 · rojo: desde 12.000', v: f => <PorTolva f={f} /> },
   { id: 'costoLb', txt: '$/lb 100 · 90 · 80%', grupo: 'Costo', dinero: true, title: 'Costo por libra hasta hoy: larva + alimento + costo por hectárea y día, ÷ biomasa (al 100, 90 y 80%) más los raleos', v: f => f.costoLb != null ? [f.costoLb, f.costoLb90, f.costoLb80].map(v => v.toLocaleString('es-EC', { minimumFractionDigits: 2, maximumFractionDigits: 2 })).join(' · ') : vacio },
 ]
 const GRUPOS = ['Siembra', 'Crecimiento', 'Alimento', 'Biomasa', 'Sobrevivencia', 'FCA', 'Tolvas', 'Costo']
@@ -60,7 +60,7 @@ function conPrueba(f, txt) {
   return {
     ...f, tolvas: n,
     lbTolva: n && f.cons7 != null ? f.cons7 / 7 / n : null,
-    bioTolva: n && f.bio ? f.bio / n : null, bioTolva90: n && f.bio ? f.bio90 / n : null, bioTolva80: n && f.bio ? f.bio80 / n : null,
+    bioTolva: n && f.bioT ? f.bioT / n : null, bioTolva90: n && f.bioT ? f.bioT * 0.9 / n : null, bioTolva80: n && f.bioT ? f.bioT * 0.8 / n : null,
   }
 }
 

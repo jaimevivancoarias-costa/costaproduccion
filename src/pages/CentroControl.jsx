@@ -81,9 +81,9 @@ export default function CentroControl({ onAbrirFinca }) {
         db.rpc('fn_cc_fca_cerrados', { p_finca: null, p_desde: sumarDias(hoyISO(), -180) }),
         db.rpc('fn_cc_plata_al', { p_finca: null, p_fecha: hoyV }),
         db.rpc('fn_cc_extra_al', { p_finca: null, p_fecha: hoyV }),
-        // Alimento de los 7 días hasta ayer (hoy no cuenta), igual que Estimación.
-        traerTodo(() => db.from('alimentacion').select('ciclo_id, libras').eq('sin_alimentacion', false)
-          .gte('fecha', sumarDias(hoyV, -7)).lte('fecha', sumarDias(hoyV, -1)).order('id')),
+        // Alimento de los 14 días hasta ayer (hoy no cuenta), igual que Estimación.
+        traerTodo(() => db.from('alimentacion').select('ciclo_id, fecha, libras').eq('sin_alimentacion', false)
+          .gte('fecha', sumarDias(hoyV, -14)).lte('fecha', sumarDias(hoyV, -1)).order('id')),
         db.from('precio_camaron').select('tipo, orden, precio').order('orden'),
         db.from('parametro').select('clave, valor').in('clave', ['rend_entero', 'rend_cola', 'cv_talla']),
         db.from('cuadro_mes').select('finca_id, anio, mes, hadia_total, hadia_real'),
@@ -125,8 +125,9 @@ export default function CentroControl({ onAbrirFinca }) {
       setCiclos(b.data || [])
       setPlataRaw(c.data || [])
       // Si esa lectura falla se muestra "—", no un número calculado de otra forma.
-      const semana = sumaPorCiclo(sem.data)
-      setExtraRaw((x.data || []).map(r => ({ ...r, cons7_lb: sem.error ? null : semana[r.ciclo_id] || 0 })))
+      const semana = sumaPorCiclo((sem.data || []).filter(r => r.fecha >= sumarDias(hoyV, -7)))
+      const dos = sumaPorCiclo(sem.data)   // las dos semanas: para las tolvas
+      setExtraRaw((x.data || []).map(r => ({ ...r, cons7_lb: sem.error ? null : semana[r.ciclo_id] || 0, cons14h_lb: sem.error ? null : dos[r.ciclo_id] || 0 })))
       setPrecioOpts(precioOptsDe(pc.data, par.data))
       setHora(new Date())
     })()
