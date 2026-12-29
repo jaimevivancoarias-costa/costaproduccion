@@ -888,8 +888,6 @@ export default function InventarioBalanceado({ finca, esJefe, esJefeGlobal, abri
       { titulo: 'Precio', der: true, campo: 'precio' },
       { titulo: 'Valor', der: true, campo: 'valor' },
       ...(hayConteo ? [
-        { titulo: 'Contado', der: true, campo: 'contado', sub: 'contadoInfo' },
-        ...(hayConsDiaRep ? [{ titulo: 'Consumo del día', der: true, campo: 'consDia', sub: 'consDiaCalc' }] : []),
         { titulo: 'Motivo', campo: 'motivo' },
       ] : []),
     ]
