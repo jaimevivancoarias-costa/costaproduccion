@@ -67,8 +67,9 @@ export function explicar(f, uni) {
     // "Cuadró" nunca lleva plata al lado: si la cantidad cuadró de verdad, es precio.
     if (chica && !apl) return { txt: `Diferencia de precio, la cantidad cuadró · ${cuando}` }
     const txt = `${qr < 0 ? 'Faltó' : 'Sobró'} ${cuanto} · ${cuando}`
-    if (Math.abs(qr - q) < 0.1) return { txt }
-    return { txt, nota: `En el acta del conteo figura ${Math.abs(q) < 0.005 ? 'que cuadró' : (q < 0 ? 'faltó ' : 'sobró ') + num(q)} (se calculó distinto ese día); lo que vale es la foto del conteo.` }
+    // Se dice solo la cifra real; ya no se compara con el acta (confundía
+    // cuando se corrigió un registro antes del conteo).
+    return { txt }
   }
   if (Math.abs(v) < 1) return { centavos: true }
   if (!chica || apl) return { txt: `Sin conteo en el mes. Diferencia real ${signo(qr)}${cuanto}: hay una guía o un consumo cargado después con fecha anterior.`, revisar: true }

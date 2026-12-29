@@ -1289,8 +1289,6 @@ export default function Inventario({ finca, esJefe, esJefeGlobal, abrirIngresos,
       { titulo: 'Precio', der: true, campo: 'precio' },
       { titulo: 'Valor', der: true, campo: 'valor' },
       ...(hayConteo ? [
-        { titulo: 'Contado', der: true, campo: 'contado', sub: 'contadoInfo' },
-        ...(hayConsDiaRep ? [{ titulo: 'Consumo del día', der: true, campo: 'consDia', sub: 'consDiaCalc' }] : []),
         { titulo: 'Motivo', campo: 'motivo' },
       ] : []),
     ]
