@@ -52,7 +52,7 @@ const fca = fcaPorFinca([
   { finca_id: 'A', tipo: 'real', alimento_lb: 300, cosecha_lb: 250, raleo_lb: 0, salida_lb: 0, entrada_lb: 50 },
   { finca_id: 'A', tipo: 'raro', alimento_lb: 9999, cosecha_lb: 1 },
 ])
-ok(Math.abs(fca.A.fca - 450 / 300) < 1e-9 && fca.A.n === 2, 'FCA = Σalimento ÷ Σbiomasa producida, sin raros')
+ok(Math.abs(fca.A.fca - 450 / 350) < 1e-9 && fca.A.n === 2, 'FCA = Σalimento ÷ Σlibras, sin restar entrada, sin raros')
 
 // Pantalla Finca
 ok([0, 30, 31, 45, 46, 60, 61].map(columnaDias).join('') === '0011223', 'columnas por días de engorde')

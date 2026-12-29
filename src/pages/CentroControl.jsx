@@ -306,7 +306,7 @@ export default function CentroControl({ onAbrirFinca }) {
                 <th style={th}>En ritmo</th>
                 <th style={th} title="Crecimiento de la última semana ÷ lo esperado a esa talla (mediana de la finca)">Desempeño</th>
                 <th style={th} title="Piscinas con muestreo de los últimos 10 días (sin contar las recién entradas)">Muestreo al día</th>
-                <th style={th} title="FCA real de los ciclos cerrados en los últimos 6 meses (alimento ÷ biomasa producida)">FCA cerrados</th>
+                <th style={th} title="FCA real de los ciclos cerrados en los últimos 6 meses (alimento ÷ libras)">FCA cerrados</th>
                 <th style={{ ...th, textAlign: 'left' }}>Acción principal</th>
               </tr></thead>
               <tbody>

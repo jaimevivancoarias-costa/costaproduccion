@@ -61,13 +61,8 @@ export function conRecibidas(r, x) {
   const hay = lbFinal > 0
   const difRec = recibidas && !r.pendiente ? r.libras - recibidas - repano : null
   const sobrev = hay && r.g > 0 && r.animales > 0 ? lbFinal * G_LB / (r.g * r.animales) : null
-  // FCA = alimento ÷ libras producidas; "producidas" descuenta lo que entró por transferencia.
-  let fca = r.fca
-  if (recibidas) {
-    const entrada = r.animales > 0 && num(r.gramaje_transf) ? r.animales * num(r.gramaje_transf) / G_LB : 0
-    const producidas = r.fca > 0 && !r.pendiente ? r.alimento / r.fca + lbFinal - r.libras : lbFinal - entrada
-    fca = r.alimento > 0 && producidas > 0 ? r.alimento / producidas : null
-  }
+  // FCA = alimento ÷ libras, tal cual se saca en la calculadora (sin restar el peso de entrada).
+  const fca = hay && r.alimento > 0 ? r.alimento / lbFinal : null
   return {
     ...r, recibidas, recVista, repano, lbFinal, difRec, sobrev, fca,
     revisarRec: difRec != null && Math.abs(difRec) / r.libras > MARGEN_RECIBIDO,
@@ -86,7 +81,7 @@ export function resumir(rows) {
   const cc = con.filter(r => r.costo > 0)
   const libC = cc.reduce((t, r) => t + r.lbFinal, 0)
   const sob = con.filter(r => r.sobrev != null && !r.sospechosa)
-  const fca = con.filter(r => r.fca > 0 && r.fca < 3)
+  const fca = con.filter(r => r.fca >= 0.8 && r.fca < 3)
   const prom = (a, f) => (a.length ? a.reduce((t, r) => t + f(r), 0) / a.length : null)
   const vs = con.filter(r => r.dif != null)
   const real = vs.reduce((t, r) => t + r.lbFinal, 0)
@@ -356,7 +351,7 @@ function TablaPescas({ rows, aflojes, onLibras, onRepano, onRecibidas }) {
             <H k="dif">Real vs est.</H>
             <th style={th} title="Recalculado ahora: la combinación que más se habría acercado a lo pescado">Más cercano</th>
             <H k="sobrev" t="Recibidas + repaño (o libras de finca) ÷ (gramaje × animales que entraron a engorde)">Sobrev.</H>
-            <H k="fca" t="Alimento ÷ libras producidas (descuenta lo que entró por transferencia)">FCA</H>
+            <H k="fca" t="Alimento total ÷ libras (recibidas + repaño; sin liquidación, las de finca)">FCA</H>
             <H k="cpl" t="Costo total ÷ (recibidas + repaño); sin liquidación, ÷ libras de finca. Igual Lb/ha, sobrevivencia, FCA y real vs est." extra={{ paddingRight: '10px' }}>Costo/lb</H>
           </tr>
         </thead>
@@ -403,7 +398,7 @@ function TablaPescas({ rows, aflojes, onLibras, onRepano, onRecibidas }) {
                 <td style={{ ...td, fontWeight: 500, color: r.dif != null ? colorDif(r.dif) : NAVY }}>{r.dif != null ? pct(r.dif, true) : vacio}</td>
                 <td style={td}>{r.sim && !r.sospechosa ? <span title={`Habría estimado ${n0(r.sim.bio[r.sim.mejor.k])} lb al ${corta(r.sim.corte)}`}>{escTxt(r.sim.mejor)}<Sub color={colorDif(r.sim.dif[r.sim.mejor.k])}>{pct(r.sim.dif[r.sim.mejor.k], true)}</Sub></span> : vacio}</td>
                 <td style={td}>{r.sobrev != null ? pct(r.sobrev) : vacio}</td>
-                <td style={td}>{r.fca > 0 ? (r.fca >= 3 ? <span style={{ color: AMBAR }} title="Parece alto: revisar alimento o transferencias">{n2(r.fca)}<Sub color={AMBAR}>revisar</Sub></span> : n2(r.fca)) : vacio}</td>
+                <td style={td}>{r.fca > 0 ? (r.fca >= 3 || r.fca < 0.8 ? <span style={{ color: AMBAR }} title={r.fca >= 3 ? 'Parece alto: revisar alimento y libras' : 'Parece bajo: puede faltar balanceado por registrar'}>{n2(r.fca)}<Sub color={AMBAR}>revisar</Sub></span> : n2(r.fca)) : vacio}</td>
                 <td style={{ ...td, paddingRight: '10px' }} title={r.recibidas ? `Calculado con lo recibido${r.repano ? ' + repaño' : ''}: ${n0(r.lbFinal)} lb` : 'Calculado con las libras de finca (todavía sin liquidación)'}>
                   {r.cpl > 0 ? <>{usd(r.cpl)}<Sub color={r.revisarRec ? ROJO : GRIS}>{r.recibidas ? 'recibido' : 'finca'}</Sub></> : vacio}
                 </td>
