@@ -96,6 +96,7 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
   const [saldoBal, setSaldoBal] = useState({})
   // Libras de cada ciclo ANTES de la semana que se está mirando (ciclo_id -> lb).
   const [previoCiclo, setPrevioCiclo] = useState({})
+  const [previoCicloProd, setPrevioCicloProd] = useState({})  // `${ciclo}|${producto}` -> libras (para el filtro)
   // Filtro: ver solo piscinas/días donde se aplicó este producto.
   const [filtros, setFiltros] = useState([])   // ids de balanceados a filtrar (varios)
   const [filtrosPisc, setFiltrosPisc] = useState([])  // piscinaIds a mostrar (multi-select)
@@ -310,6 +311,7 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
         { data: alim, error: eAlim },
         { data: saldosB },
         { data: previos, error: ePrevios },
+        { data: previosProd },
       ] = await Promise.all([
         ids.length ? supabase.schema('produccion').from('evento')
           .select('id, tipo, fecha, libras, piscina_origen_id, ciclo_id')
@@ -324,7 +326,11 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
         idsCiclo.length
           ? supabase.schema('produccion').rpc('fn_acumulado_ciclos', { p_ciclos: idsCiclo, p_hasta: sumarDias(lunes, -1) })
           : Promise.resolve({ data: [] }),
+        idsCiclo.length
+          ? supabase.schema('produccion').rpc('fn_acumulado_ciclos_prod', { p_ciclos: idsCiclo, p_hasta: sumarDias(lunes, -1) })
+          : Promise.resolve({ data: [] }),
       ])
+      setPrevioCicloProd(Object.fromEntries((previosProd || []).map(r => [r.ciclo_id + '|' + r.producto_id, Number(r.libras)])))
       if (ePrevios) throw new Error('No se pudo leer el acumulado de los ciclos. ' + ePrevios.message)
       setPrevioCiclo(Object.fromEntries((previos || []).map(r => [r.ciclo_id, Number(r.libras)])))
 
@@ -602,16 +608,25 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
   }
 
   // ---- totales, todos calculados (regla P1) ----
+  // Con filtro de balanceado, los totales cuentan SOLO esos productos y solo
+  // las piscinas que se ven (filtro de producto y de piscina).
+  const librasVista = c => {
+    if (!filtros.length) return librasCelda(c)
+    if (!c || c.sinAlimentacion) return 0
+    const lb = (pid, x) => filtros.includes(pid) ? (numDec(x) || 0) : 0
+    return lb(c.productoId, c.libras) + (c.extras || []).reduce((s, e) => s + lb(e.productoId, e.libras), 0)
+  }
   const totalPiscina = p =>
-    fechas.reduce((s, f) => s + librasCelda(cel(p, f)), 0)
+    fechas.reduce((s, f) => s + librasVista(cel(p, f)), 0)
   const totalDia = f =>
-    piscinas.reduce((s, p) => s + librasCelda(cel(p, f)), 0)
+    pisTot().reduce((s, p) => s + librasVista(cel(p, f)), 0)
   // Acumulado del ciclo hasta el domingo de esta semana: lo anterior + lo de la
   // cuadrícula. Solo los días de ESTE ciclo (en la semana pudo haber otro antes).
-  const acumuladoPiscina = p => !p.cicloId ? 0 : (previoCiclo[p.cicloId] || 0) + fechas
+  const previoDe = p => !filtros.length ? (previoCiclo[p.cicloId] || 0)
+    : filtros.reduce((s, pid) => s + (previoCicloProd[p.cicloId + '|' + pid] || 0), 0)
+  const acumuladoPiscina = p => !p.cicloId ? 0 : previoDe(p) + fechas
     .filter(f => f >= p.fechaOcupacion && (!p.fechaCierre || f <= p.fechaCierre))
-    .reduce((s, f) => s + librasCelda(cel(p, f)), 0)
-  const totalAcumulado = piscinas.reduce((s, p) => s + acumuladoPiscina(p), 0)
+    .reduce((s, f) => s + librasVista(cel(p, f)), 0)
 
   // ---- Desglose de balanceado de la semana (panel debajo de la cuadrícula) ----
   // Se arma desde las mismas celdas (libras por producto).
@@ -710,8 +725,6 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
     }
   }
 
-  const totalSemana = useMemo(
-    () => piscinas.reduce((s, p) => s + totalPiscina(p), 0), [piscinas, celdas, fechas])
   const hectareas = useMemo(
     () => piscinas.reduce((s, p) => s + p.hectareas, 0), [piscinas])
 
@@ -1033,6 +1046,10 @@ export default function RegistroDiario({ finca, esJefe, soloLectura, lunes, setL
   const opcPisc = piscinas.map(p => ({ id: p.piscinaId, nombre: p.nombre + tipoLbl(p) }))
   const visibles = (hayFiltro ? visiblesBase.filter(piscTieneAlguno) : visiblesBase)
     .filter(p => !filtrosPisc.length || filtrosPisc.includes(p.piscinaId))
+  // Piscinas que entran en los totales: con filtro, solo las que se ven.
+  function pisTot() { return (filtros.length || filtrosPisc.length) ? visibles : piscinas }
+  const totalSemana = pisTot().reduce((s, p) => s + totalPiscina(p), 0)
+  const totalAcumulado = pisTot().reduce((s, p) => s + acumuladoPiscina(p), 0)
 
   const COLS_BASE = '190px 140px'
   const COLS_DIAS = 'repeat(7, minmax(116px, 1fr)) 96px 110px'

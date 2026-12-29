@@ -392,8 +392,16 @@ export default function Diesel({ finca, esJefe, esJefeGlobal, soloLectura, onCam
       galones: String(Number(row.galones)),
       guia: row.numero_guia || '',
       proveedorId: row.proveedor_id || 'SIN',
+      precio: row.precio_galon != null ? String(Number(row.precio_galon)) : '',
       orig: { tipo_id: row.tipo_id, fecha: row.fecha, galones: Number(row.galones), numero_guia: row.numero_guia || null, proveedor_id: row.proveedor_id || null },
     })
+  }
+  // Precio de catálogo para el tipo/proveedor elegido en el diálogo de editar.
+  const precioSugerido = (x, cambio) => {
+    const tipoId = cambio.tipoId ?? x.tipoId; const provId = cambio.proveedorId ?? x.proveedorId
+    if (x.tabla !== 'diesel_pedido') return x.precio
+    const pc = precioProvTipo(provId || 'SIN', tipoId)
+    return pc != null ? String(pc) : x.precio
   }
   function jefeEditar(tabla, row) { abrirEditar(tabla, row, false) }
   function pedirEditar(tabla, row) { abrirEditar(tabla, row, true) }
@@ -407,6 +415,12 @@ export default function Diesel({ finca, esJefe, esJefeGlobal, soloLectura, onCam
     const campos = r.tabla === 'diesel_pedido'
       ? { tipo_id: r.tipoId, fecha: r.fecha, galones: gal, numero_guia: (r.guia || '').trim() || null, proveedor_id: provIdEd, proveedor: provIdEd ? nombreProv(provIdEd) : null }
       : { tipo_id: r.tipoId, fecha: r.fecha, galones: gal }
+    // El jefe también corrige el precio del galón del ingreso (al cambiar tipo o
+    // proveedor se propone el del catálogo; si no, quedaba el precio viejo).
+    if (r.tabla === 'diesel_pedido' && !r.pedir && esJefe) {
+      const pr = numDec(r.precio)
+      campos.precio_galon = pr > 0 ? pr : null
+    }
     if (r.pedir) {
       // Bodeguero: no edita directo, manda la solicitud al jefe.
       const { error } = await supabase.schema('produccion').from('solicitud_correccion').insert({
@@ -718,7 +732,7 @@ export default function Diesel({ finca, esJefe, esJefeGlobal, soloLectura, onCam
             <div style={{ display: 'grid', gap: '12px' }}>
               <div>
                 <div style={{ fontSize: '11px', color: GRIS, marginBottom: '4px' }}>Tipo de diesel</div>
-                <select value={editRow.tipoId} onChange={e => setEditRow(x => ({ ...x, tipoId: e.target.value }))} style={{ ...inp, width: '100%' }}>
+                <select value={editRow.tipoId} onChange={e => setEditRow(x => ({ ...x, tipoId: e.target.value, precio: precioSugerido(x, { tipoId: e.target.value }) }))} style={{ ...inp, width: '100%' }}>
                   {tipos.map(t => <option key={t.id} value={t.id}>{t.nombre}</option>)}
                 </select>
               </div>
@@ -740,10 +754,17 @@ export default function Diesel({ finca, esJefe, esJefeGlobal, soloLectura, onCam
                   </div>
                   <div style={{ flex: 1, minWidth: '120px' }}>
                     <div style={{ fontSize: '11px', color: GRIS, marginBottom: '4px' }}>Proveedor</div>
-                    <select value={editRow.proveedorId} onChange={e => setEditRow(x => ({ ...x, proveedorId: e.target.value }))} style={{ ...inp, width: '100%' }}>
+                    <select value={editRow.proveedorId} onChange={e => setEditRow(x => ({ ...x, proveedorId: e.target.value, precio: precioSugerido(x, { proveedorId: e.target.value }) }))} style={{ ...inp, width: '100%' }}>
                       {proveedoresUI.map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}
                     </select>
                   </div>
+                </div>
+              )}
+              {esIng && esJefe && !editRow.pedir && (
+                <div>
+                  <div style={{ fontSize: '11px', color: GRIS, marginBottom: '4px' }}>Precio del galón</div>
+                  <CampoNumero maxDec={6} value={editRow.precio} onChange={v => setEditRow(x => ({ ...x, precio: v }))} style={{ ...inp, width: '140px', textAlign: 'right' }} />
+                  <div style={{ fontSize: '11px', color: GRIS, marginTop: '4px' }}>Al cambiar el tipo o el proveedor se pone el precio del catálogo; puedes ajustarlo.</div>
                 </div>
               )}
             </div>
