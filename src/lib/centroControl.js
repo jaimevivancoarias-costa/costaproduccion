@@ -91,15 +91,18 @@ export function bandeja(piscinas) {
       || (x.a === 'cosechar' ? Number(y.p.peso) - Number(x.p.peso) : Number(x.p.desv_pct ?? 0) - Number(y.p.desv_pct ?? 0)))
 }
 
-// FCA de ciclos cerrados por finca: suma de alimento ÷ suma de biomasa producida
-// (ponderado, no promedio de FCAs). Excluye los "raros".
+// FCA de ciclos cerrados por finca: suma de alimento ÷ suma de libras (ponderado, no
+// promedio de FCAs), sin restar el peso de entrada. Fuera los que dan menos de 0,8 o
+// más de 3: ahí falta un dato.
 export function fcaPorFinca(ciclos) {
   const acc = {}
   for (const c of (ciclos || [])) {
-    if (c.tipo === 'raro') continue
+    const alim = Number(c.alimento_lb) || 0
+    const lb = (Number(c.cosecha_lb) || 0) + (Number(c.raleo_lb) || 0) + (Number(c.salida_lb) || 0)
+    if (!(lb > 0) || alim / lb < 0.8 || alim / lb > 3) continue
     const a = (acc[c.finca_id] ||= { alim: 0, prod: 0, n: 0 })
-    a.alim += Number(c.alimento_lb) || 0
-    a.prod += (Number(c.cosecha_lb) || 0) + (Number(c.raleo_lb) || 0) + (Number(c.salida_lb) || 0) - (Number(c.entrada_lb) || 0)
+    a.alim += alim
+    a.prod += lb
     a.n++
   }
   const r = {}
